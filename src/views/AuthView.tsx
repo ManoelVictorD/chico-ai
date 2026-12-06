@@ -11,6 +11,7 @@ import { ativarPush, desativarPush, assinaturaPushAtiva, pushSuportado, permissa
 import { profileSchema } from '../api/validation';
 import { SectionTitle } from '../components/ui';
 import { somAtivo, definirSomAtivo } from '../utils/som-notificacao';
+import { formatLastSeen, listSessions, revokeOtherSessions, type ActiveSession } from '../lib/session';
 
 export function AuthView({
   user,
@@ -260,6 +261,11 @@ function ProfileEditor({
   const [pushAtivo, setPushAtivo] = useState<boolean | null>(null);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
   const [pushOcupado, setPushOcupado] = useState(false);
+  // Sessões ativas (controle de sessão gratuito — alternativa ao Pro).
+  // null = ainda carregando ou sem sessões registradas (a seção some).
+  const [sessoes, setSessoes] = useState<ActiveSession[] | null>(null);
+  const [sessaoMsg, setSessaoMsg] = useState<string | null>(null);
+  const [encerrandoSessoes, setEncerrandoSessoes] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -320,6 +326,32 @@ function ProfileEditor({
       vivo = false;
     };
   }, []);
+
+  // Sessões ativas deste usuário (fail open: sem sessões ou sem tabela,
+  // a seção simplesmente não aparece — nada aqui quebra a conta).
+  useEffect(() => {
+    let vivo = true;
+    void listSessions(user.id).then((lista) => {
+      if (vivo) setSessoes(lista);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [user.id]);
+
+  async function handleEncerrarOutrasSessoes() {
+    setSessaoMsg(null);
+    setEncerrandoSessoes(true);
+    try {
+      await revokeOtherSessions(user.id);
+      setSessoes(await listSessions(user.id));
+      setSessaoMsg('Outras sessões encerradas. Os outros aparelhos saem quando voltarem ao app.');
+    } catch (err) {
+      setSessaoMsg(err instanceof Error ? err.message : 'Não foi possível encerrar as outras sessões.');
+    } finally {
+      setEncerrandoSessoes(false);
+    }
+  }
 
   async function handleAtivarPush() {
     setPushMsg(null);
@@ -445,6 +477,30 @@ function ProfileEditor({
           </>
         )}
       </div>
+
+      {/* Sessões ativas (controle de sessão gratuito — alternativa ao Pro):
+          só aparece quando há sessões registradas (tabela user_sessions). */}
+      {sessoes !== null && sessoes.length > 0 ? (
+        <div className="card" style={{ marginTop: 16 }}>
+          <SectionTitle title="Sessões ativas" sub="Aparelhos conectados nesta conta — encerre os que você não reconhece." />
+          {sessaoMsg ? <p className="meta" style={{ marginTop: 8 }}>{sessaoMsg}</p> : null}
+          <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+            {sessoes.map((s) => (
+              <li key={s.sessionKey} style={{ marginTop: 6 }}>
+                {s.deviceLabel ?? 'Aparelho'} — visto {formatLastSeen(s.lastSeenAt)}
+                {s.isCurrent ? ' (este aparelho)' : ''}
+              </li>
+            ))}
+          </ul>
+          {sessoes.some((s) => !s.isCurrent) ? (
+            <button type="button" className="btn btn-outline" style={{ marginTop: 12 }} disabled={encerrandoSessoes} onClick={() => void handleEncerrarOutrasSessoes()}>
+              {encerrandoSessoes ? 'Encerrando…' : 'Encerrar outras sessões'}
+            </button>
+          ) : (
+            <p className="meta" style={{ marginTop: 8 }}>Só este aparelho está conectado.</p>
+          )}
+        </div>
+      ) : null}
 
       <p className="meta" style={{ marginTop: 12 }}>
         Seus dados: só nome, telefone e endereço, para a conta e a entrega. Nada é

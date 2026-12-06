@@ -12,7 +12,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { repo } from './api/directory';
-import { authAvailable, getCurrentUser, type AuthUser } from './api/auth';
+import { authAvailable, getCurrentUser, signOut, type AuthUser } from './api/auth';
+import { isCurrentSessionRevoked, registerSession, startInactivityWatch, touchSession } from './lib/session';
 import { isSupabaseConfigured, getSupabase } from './lib/supabase';
 import { lerRetornoMercadoPago } from './lib/mercadopago';
 import { desbloquearSom, tocarSomNotificacao, somParaTipoNotificacao } from './utils/som-notificacao';
@@ -148,10 +149,10 @@ export default function App() {
     return map;
   }, [cart]);
 
-  function showToast(message: string) {
+  const showToast = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(null), 3500);
-  }
+  }, []);
 
   const refreshDirectory = useCallback(async () => {
     const [biz, cats, ofs, evs, favs] = await Promise.all([
@@ -195,6 +196,46 @@ export default function App() {
     };
   }, [refreshDirectory]);
 
+  // Controles de sessão (alternativa gratuita aos controles Pro do
+  // Supabase — ver src/lib/session.ts): timeout de inatividade (30 min),
+  // registro da sessão deste aparelho (heartbeat de 5 min) e saída
+  // automática se a sessão for revogada em outro aparelho ("Encerrar
+  // outras sessões" na tela da conta). Tudo fail open: nada aqui impede
+  // o login ou o uso do app se a tabela de sessões não existir.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const userId = user.id;
+    void registerSession(userId);
+    const heartbeat = window.setInterval(() => {
+      void touchSession(userId);
+    }, 5 * 60 * 1000);
+    const stopWatch = startInactivityWatch(() => {
+      void signOut().finally(() => {
+        if (cancelled) return;
+        setUser(null);
+        showToast('Sua sessão foi encerrada por inatividade. Entre novamente para continuar.');
+      });
+    });
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      void isCurrentSessionRevoked(userId).then((revoked) => {
+        if (!revoked || cancelled) return;
+        void signOut().finally(() => {
+          setUser(null);
+          showToast('Você saiu em outro aparelho. Entre novamente.');
+        });
+      });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(heartbeat);
+      stopWatch();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [user, showToast]);
+
   // Retorno do Mercado Pago (após pagar com cartão): o webhook é quem
   // confirma o pagamento de fato — aqui só avisamos o cliente. O status
   // do pedido vem do banco (tela "Meus pedidos").
@@ -210,7 +251,7 @@ export default function App() {
     );
     // Limpa o parâmetro da URL para não repetir o aviso.
     window.history.replaceState(null, '', window.location.pathname + '#/pedidos');
-  }, []);
+  }, [showToast]);
 
   // Roteamento por hash (o PWA é uma SPA; o hash funciona no GitHub Pages).
   useEffect(() => {

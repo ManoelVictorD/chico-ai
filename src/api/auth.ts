@@ -5,13 +5,18 @@
 //
 // Cadastro do usuário (estilo iFood): nome, e-mail, telefone e endereço
 // de entrega; senha forte (mín. 12 caracteres, com letra e número —
-// baseline de segurança B1). Recuperação de senha por e-mail (link do
-// Supabase). Edição de perfil (nome, telefone, endereço) na tela da conta.
+// baseline de segurança B1) e verificação de senha vazada (HaveIBeenPwned,
+// k-anonymity — alternativa gratuita ao "Leaked password protection" Pro
+// do Supabase; ver src/lib/pwned.ts). Recuperação de senha por e-mail
+// (link do Supabase). Edição de perfil (nome, telefone, endereço) na tela
+// da conta.
 // OTP por WhatsApp/telefone NÃO cabe no free tier do Supabase (exige
 // Twilio pago) — registrado em docs/architecture.md como limitação
 // honesta do free tier.
 
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
+import { assertPasswordNotPwned } from '../lib/pwned';
+import { unregisterSession } from '../lib/session';
 
 export type UserRole = 'morador' | 'comerciante' | 'admin';
 
@@ -86,6 +91,10 @@ export async function signUp(input: SignUpInput): Promise<AuthUser> {
   const client = getSupabase();
   if (!client) throw new Error('Supabase não configurado.');
   validatePassword(input.password);
+  // Senha vazada (HaveIBeenPwned, k-anonymity — alternativa gratuita ao
+  // "Leaked password protection" Pro do Supabase): rejeita antes de criar
+  // a conta. Se o HIBP estiver fora do ar, prossegue (fail open).
+  await assertPasswordNotPwned(input.password);
   const { data, error } = await client.auth.signUp({
     email: input.email.trim().toLowerCase(),
     password: input.password,
@@ -136,6 +145,14 @@ export async function signIn(email: string, password: string): Promise<AuthUser>
 export async function signOut(): Promise<void> {
   const client = getSupabase();
   if (!client) return;
+  // Limpa a sessão deste aparelho (fail open — a saída nunca falha por
+  // causa da limpeza; ver src/lib/session.ts).
+  try {
+    const { data } = await client.auth.getSession();
+    if (data.session) await unregisterSession(data.session.user.id);
+  } catch {
+    // ignora — a saída prossegue
+  }
   await client.auth.signOut();
 }
 
@@ -188,6 +205,9 @@ export async function changePassword(newPassword: string): Promise<void> {
   const client = getSupabase();
   if (!client) throw new Error('Supabase não configurado.');
   validatePassword(newPassword);
+  // Mesma verificação de senha vazada do cadastro (a troca pós-recuperação
+  // por e-mail também passa por aqui — o usuário logado usa este formulário).
+  await assertPasswordNotPwned(newPassword);
   const { error } = await client.auth.updateUser({ password: newPassword });
   if (error) throw new Error(traduzirErroAuth(error.message));
 }

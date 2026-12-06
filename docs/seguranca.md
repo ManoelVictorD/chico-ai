@@ -13,7 +13,7 @@ A baseline completa está em `~/workspace/seguranca-baseline-projetos.md`
 
 | # | Item | Status | Evidência |
 |---|---|---|---|
-| B1 | Autenticação forte | PASS | E-mail + senha forte (mín. 12, letra + número) + confirmação de e-mail + Google OAuth 2.0. 2FA por SMS removido (decisão do Manoel); TOTP futuro/opcional. |
+| B1 | Autenticação forte | PASS | E-mail + senha forte (mín. 12, letra + número) + confirmação de e-mail + Google OAuth 2.0 + verificação de senha vazada (HaveIBeenPwned, k-anonymity — `src/lib/pwned.ts`, integrada no cadastro e na troca de senha; alternativa gratuita ao "Leaked password protection" Pro). 2FA por SMS removido (decisão do Manoel); TOTP futuro/opcional. |
 | B2 | RLS em TODAS as tabelas | PASS | RLS habilitado em todas as tabelas (001–008) + políticas por nível (anon só leitura pública; authenticated só os próprios dados; admin só via `admin_set_role`). Verificado via `pg_tables` + `pg_policies` no workflow de migração. |
 | B3 | TLS 1.2+ | PASS | Supabase impõe TLS (o pooler usa `PGSSLMODE=require`); o app é servido por HTTPS (GitHub Pages). |
 | B4 | Criptografia em repouso | PASS | Padrão do Supabase (disco criptografado, gerenciado). |
@@ -34,14 +34,15 @@ A baseline completa está em `~/workspace/seguranca-baseline-projetos.md`
 | MFA/2FA para a conta do painel Supabase | AÇÃO DO MANOEL | Ativar no painel (Account → Security → 2FA) — é um passo manual dele, não automatizável por mim. |
 | MFA/2FA para o admin do app (TOTP) | FUTURO/OPCIONAL | O Supabase Auth tem MFA (TOTP) gratuito e disponível, mas a UI de enrollment/desafio NÃO está construída. O 2FA por SMS foi REMOVIDO por decisão do Manoel (custo + suporte). |
 | Backups automáticos / PITR | PARCIAL | PITR NÃO disponível no Free (Pro). Alternativa gratuita implementada: exportação diária com `pg_dump` (`.github/workflows/backup-export.yml`, retenção 7 dias, registro em `docs/backup-registros.md`). RPO 24 h, RTO ~1 h. Restore ainda NÃO testado (sem segundo projeto). |
-| Endurecimento do Auth | PASS | Confirmação de e-mail obrigatória (padrão do Supabase); senha forte (mín. 12 + letra + número, validada no cliente e no Auth); expiração de sessão (padrão); proteção contra força bruta (rate limiting do Auth). |
+| Endurecimento do Auth | PASS | Confirmação de e-mail obrigatória (padrão do Supabase); senha forte (mín. 12 + letra + número, validada no cliente e no Auth) + verificação de senha vazada via HIBP k-anonymity (`src/lib/pwned.ts` — cadastro e troca de senha; fail open se o HIBP cair); expiração de sessão (padrão); proteção contra força bruta (rate limiting do Auth). |
+| Controles de sessão (alternativa gratuita ao Pro) | PASS (aplicação) | Timeout de inatividade de 30 min no app (`src/lib/session.ts` — encerra a sessão com aviso) + gestão de sessões (tabela `user_sessions`, migration 018 — registro por aparelho, heartbeat de 5 min, lista na tela da conta e "Encerrar outras sessões"; o aparelho revogado sai sozinho ao voltar a ficar visível). Tudo fail open: sem tabela ou sem rede, nada quebra o login. Limitação honesta: time-box absoluto e revogação de refresh token no servidor continuam exigindo o Pro. |
+| Leaked password protection | PASS (aplicação) | A opção do painel (Auth → Policies → Leaked password protection) é PRO — o Free rejeita ligar ("available on Pro Plans and up"). Alternativa gratuita IMPLEMENTADA: verificação HaveIBeenPwned com k-anonymity no cadastro e na troca de senha (`src/lib/pwned.ts` — só os 5 primeiros caracteres do SHA-1 saem do aparelho; senha vazada é rejeitada com mensagem em pt-BR; HIBP fora do ar → fail open, sem bloquear). Limitação honesta: a checagem é no app (único caminho de cadastro suportado); uma chamada direta à API do Auth contornaria — o mitigador é o mínimo de 12 aplicado também no provedor. |
 | Rate limiting nas Edge Functions + CORS restrito | PASS | CORS restrito à origem do app (`https://manoelvictord.github.io` + `http://localhost:5173`) nas 5 Edge Functions. Rate limiting em nível de aplicação implementado (migração 014 — ver B8). |
 | Security headers + CSP no PWA | PASS (CSP) | CSP via `<meta>` no `index.html` (o GitHub Pages não permite headers de servidor). `netlify.toml` tem os headers completos para Netlify/Vercel. |
 | Log de auditoria (pgAudit + logs de auth) | PARCIAL | O `audit_log` da aplicação + os logs de auth do Supabase cobrem as ações sensíveis (aprovação de comerciante, mudança de role, resolução de reclamação). O pgAudit NÃO está habilitado (requer configuração no painel; não é essencial — o audit_log já cobre). |
 | Restrição de IP / rede | PARCIAL (aplicação) | Restrição de IP de plataforma é recurso pago (Pro+) — não viável no Free. Alternativa em nível de aplicação IMPLEMENTADA: allowlist opcional por variável de ambiente nos 2 webhooks do MP (`MP_WEBHOOK_IP_ALLOWLIST`, `MP_SUBSCRIPTION_WEBHOOK_IP_ALLOWLIST` — IPs/CIDRs, fora da lista → 403). Sem a variável, NÃO bloqueia nada (o HMAC é a validação de origem). Funções chamadas pelo app NÃO podem ter allowlist (o cliente chama de qualquer IP) — documentado, não implementado nelas. Atenção: o Mercado Pago NÃO publica faixa oficial de IPs dos webhooks atuais — NÃO configure uma faixa inventada; o HMAC-SHA256 continua sendo a validação de origem. |
 | WAF (Cloudflare) | NÃO VIÁVEL (agora) | O app é servido pelo `github.io` (sem domínio próprio) — um WAF na frente exigiria domínio próprio + Cloudflare (gratuito, mas com configuração). O GitHub Pages já inclui CDN + proteção DDoS. Registrar como pendência (quando houver domínio próprio). |
 | Database Webhooks / Vault | PASS | Vault configurado para os segredos do MP (por comerciante, via `mp_access_token_vault_id` / `mp_webhook_secret_vault_id` — só o UUID no banco, nunca o segredo). As Edge Functions leem o Vault com `service_role`. |
-| Leaked password protection | AÇÃO DO MANOEL | Configuração no painel (Auth → Policies → Leaked password protection) — passo manual dele. |
 | MFA (Supabase Auth) | FUTURO | Ver acima (TOTP futuro/opcional). |
 
 ## Pagamentos (Mercado Pago) — subitem específico
@@ -71,4 +72,5 @@ A baseline completa está em `~/workspace/seguranca-baseline-projetos.md`
    `docs/regras-de-negocio.md` §9).
 5. RLS em TODAS as tabelas, sem exceção.
 6. Nada de dado sensível em log (só a lista de colunas alteradas).
+
 
