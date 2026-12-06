@@ -16,7 +16,7 @@
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
 #   - Sem entrada: aplica as migrations 001 + 002 + 003 + 004 + 005 + 006 +
-#     007 + 008 e verifica (RLS, políticas, categorias, funções, bucket).
+#     007 + 008 + 009 e verifica (RLS, políticas, categorias, funções, bucket).
 #     Seguro re-rodar: as migrations são idempotentes (IF NOT EXISTS /
 #     DROP IF EXISTS / ON CONFLICT) e cada arquivo é transacional
 #     (begin/commit) — falha no meio desfaz o arquivo inteiro.
@@ -71,7 +71,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008
+      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -94,6 +94,8 @@ jobs:
           $PSQL -f supabase/migrations/007_reclamacoes_cupons.sql
           echo "== 008_promocoes.sql =="
           $PSQL -f supabase/migrations/008_promocoes.sql
+          echo "== 009_correcoes_e2e_motoboys.sql =="
+          $PSQL -f supabase/migrations/009_correcoes_e2e_motoboys.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -156,6 +158,18 @@ jobs:
           $PSQL -c "SELECT count(*) AS colunas_cupom FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name IN ('cupom_codigo','desconto_centavos');"
           echo "== place_order aceita p_cupom_codigo (esperado: 1) =="
           $PSQL -c "SELECT count(*) AS cupom_param FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='place_order' AND pg_get_function_identity_arguments(p.oid) LIKE '%p_cupom_codigo%';"
+          echo "== place_order: uma só sobrecarga (esperado: 1, com cupom) =="
+          $PSQL -c "SELECT count(*) AS place_order_sobrecargas FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='place_order';"
+          echo "== GRANT authenticated em order_messages (esperado: 4) =="
+          $PSQL -c "SELECT count(*) AS grant_chat FROM information_schema.role_table_grants WHERE grantee='authenticated' AND table_schema='public' AND table_name='order_messages';"
+          echo "== GRANT anon em promotions (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS grant_promo_anon FROM information_schema.role_table_grants WHERE grantee='anon' AND table_schema='public' AND table_name='promotions' AND privilege_type='SELECT';"
+          echo "== Policy do pool em deliveries (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS policy_pool FROM pg_policies WHERE schemaname='public' AND tablename='deliveries' AND policyname='deliveries_select_pool_disponiveis';"
+          echo "== Trigger de notificação do pool (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS trigger_pool FROM pg_trigger WHERE tgname='deliveries_notify_pool';"
+          echo "== Policy do motoboy em orders (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS policy_courier_order FROM pg_policies WHERE schemaname='public' AND tablename='orders' AND policyname='orders_select_courier';"
           echo "== Realtime (esperado: 11 tabelas) =="
           $PSQL -c "SELECT count(*) AS realtime_tabelas FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public';"
           $PSQL -c "SELECT tablename FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' ORDER BY tablename;"

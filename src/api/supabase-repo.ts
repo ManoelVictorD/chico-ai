@@ -9,8 +9,8 @@ import { getSupabase } from '../lib/supabase';
 import { buildPixPayload } from '../lib/pix';
 import { isOpenNow } from '../lib/hours';
 import { searchBusinesses } from '../lib/search';
-import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type Complaint, type ComplaintCategory, type ComplaintEvent, type ComplaintResolutionOption, type Coupon, type MerchantRegistration, type Offer, type Order, type OrderMessage, type OrderStatus, type Product, type Promotion } from '../lib/types';
-import { formatPhoneE164, merchantRegistrationSchema, offerSchema, productSchema, type MerchantRegistrationInput, type OfferInput, type ProductInput as ProductValidationInput } from './validation';
+import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type Complaint, type ComplaintCategory, type ComplaintEvent, type ComplaintResolutionOption, type Coupon, type Courier, type Delivery, type DeliveryStatus, type DeliveryType, type MerchantRegistration, type Offer, type Order, type OrderMessage, type OrderStatus, type Product, type Promotion } from '../lib/types';
+import { courierSchema, formatPhoneE164, merchantRegistrationSchema, offerSchema, productSchema, type CourierInput, type MerchantRegistrationInput, type OfferInput, type ProductInput as ProductValidationInput } from './validation';
 import type { DirectoryRepository, PlaceOrderInput, PlaceOrderResult, ProductInput } from './repository';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -188,6 +188,38 @@ function toPromotion(row: Record<string, unknown>): Promotion {
     limite: (row.limite as number | null) ?? null,
     usados: (row.usados as number) ?? 0,
     ativo: Boolean(row.ativo),
+    criado_em: row.created_at as string,
+  };
+}
+
+function toCourier(row: Record<string, unknown>): Courier {
+  return {
+    id: row.id as string,
+    user_id: (row.user_id as string | null) ?? null,
+    nome: row.nome as string,
+    telefone: (row.telefone as string | null) ?? null,
+    veiculo: (row.veiculo as Courier['veiculo']) ?? null,
+    placa: (row.placa as string | null) ?? null,
+    cnh: (row.cnh as string | null) ?? null,
+    pix_chave: (row.pix_chave as string | null) ?? null,
+    business_id: (row.business_id as string | null) ?? null,
+    cidade: (row.cidade as string) ?? 'Francisco Dumont',
+    status: row.status as Courier['status'],
+    disponivel: Boolean(row.disponivel),
+    criado_em: row.created_at as string,
+  };
+}
+
+function toDelivery(row: Record<string, unknown>): Delivery {
+  return {
+    id: row.id as string,
+    order_id: row.order_id as string,
+    courier_id: (row.courier_id as string | null) ?? null,
+    business_id: row.business_id as string,
+    tipo: row.tipo as Delivery['tipo'],
+    status: row.status as Delivery['status'],
+    retirado_em: (row.retirado_em as string | null) ?? null,
+    entregue_em: (row.entregue_em as string | null) ?? null,
     criado_em: row.created_at as string,
   };
 }
@@ -712,6 +744,227 @@ export class SupabaseRepository implements DirectoryRepository {
   async deletePromotion(promotionId: string): Promise<void> {
     const { error } = await this.client().from('promotions').delete().eq('id', promotionId);
     if (error) throw new Error(`Falha ao excluir promoção: ${error.message}`);
+  }
+
+  // ============ Motoboys / entregas (modelo híbrido) ============
+  // Decisão do Manoel (~14:21): entregador PRÓPRIO do comerciante OU
+  // motoboy do POOL — os dois valem. Cadastro nasce 'pendente' e só o
+  // admin aprova (o trigger trava auto-aprovação). O comerciante escolhe
+  // por pedido; o pool é aceito pelo motoboy (claim_delivery, atômico).
+  // A visibilidade das entregas do pool para o motoboy aprovado e a
+  // notificação 'entrega_disponivel' são da migration 009.
+
+  async submitCourierRegistration(input: CourierInput): Promise<Courier> {
+    const parsed = courierSchema.parse(input);
+    const { data: session } = await this.client().auth.getSession();
+    if (!session.session) {
+      throw new Error('Crie sua conta (ou entre) antes de se cadastrar como entregador — o cadastro fica vinculado a ela.');
+    }
+    const userId = session.session.user.id;
+    // Vínculo próprio: só um comércio DO PRÓPRIO usuário (o RLS até
+    // permitiria outro id, mas o app nunca oferece — defesa em profundidade).
+    let businessId: string | null = null;
+    if (parsed.business_id) {
+      const mine = await this.listMyBusinesses();
+      if (!mine.some((b) => b.id === parsed.business_id)) {
+        throw new Error('Você só pode se vincular a um comércio seu. Para o pool, deixe o vínculo em branco.');
+      }
+      businessId = parsed.business_id;
+    }
+    const id = `CUR-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const { data, error } = await this.client()
+      .from('couriers')
+      .insert({
+        id,
+        user_id: userId,
+        nome: parsed.nome,
+        telefone: parsed.telefone ? formatPhoneE164(parsed.telefone) : null,
+        veiculo: parsed.veiculo,
+        placa: parsed.placa || null,
+        cnh: parsed.cnh || null,
+        pix_chave: parsed.pix_chave || null,
+        business_id: businessId,
+        status: 'pendente',
+        disponivel: false,
+      })
+      .select()
+      .single();
+    if (error || !data) throw new Error(`Falha ao enviar o cadastro: ${error?.message ?? 'sem retorno'}`);
+    return toCourier(data as Record<string, unknown>);
+  }
+
+  async listMyCourier(): Promise<Courier | null> {
+    const { data: session } = await this.client().auth.getSession();
+    if (!session.session) return null;
+    const { data, error } = await this.client()
+      .from('couriers')
+      .select('*')
+      .eq('user_id', session.session.user.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(`Falha ao carregar seu cadastro de entregador: ${error.message}`);
+    return data ? toCourier(data as Record<string, unknown>) : null;
+  }
+
+  async listCouriersOfBusiness(businessId: string): Promise<Courier[]> {
+    const { data, error } = await this.client()
+      .from('couriers')
+      .select('*')
+      .eq('business_id', businessId)
+      .order('nome', { ascending: true });
+    if (error) throw new Error(`Falha ao listar entregadores: ${error.message}`);
+    return (data ?? []).map((r) => toCourier(r as Record<string, unknown>));
+  }
+
+  async listPendingCouriers(): Promise<Courier[]> {
+    const { data, error } = await this.client()
+      .from('couriers')
+      .select('*')
+      .eq('status', 'pendente')
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(`Falha ao listar motoboys pendentes: ${error.message}`);
+    return (data ?? []).map((r) => toCourier(r as Record<string, unknown>));
+  }
+
+  async listAllCouriers(): Promise<Courier[]> {
+    const { data, error } = await this.client()
+      .from('couriers')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar motoboys: ${error.message}`);
+    return (data ?? []).map((r) => toCourier(r as Record<string, unknown>));
+  }
+
+  async approveCourier(id: string): Promise<void> {
+    const { error } = await this.client()
+      .from('couriers')
+      .update({ status: 'aprovado', updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) throw new Error(`Falha ao aprovar motoboy: ${error.message}`);
+  }
+
+  async rejectCourier(id: string): Promise<void> {
+    const { error } = await this.client()
+      .from('couriers')
+      .update({ status: 'rejeitado', updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) throw new Error(`Falha ao rejeitar motoboy: ${error.message}`);
+  }
+
+  async setCourierAvailable(id: string, disponivel: boolean): Promise<void> {
+    const { error } = await this.client()
+      .from('couriers')
+      .update({ disponivel, updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) throw new Error(`Falha ao mudar disponibilidade: ${error.message}`);
+  }
+
+  async linkCourierToBusiness(id: string, businessId: string | null): Promise<void> {
+    const { error } = await this.client()
+      .from('couriers')
+      .update({ business_id: businessId, updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) throw new Error(`Falha ao vincular motoboy: ${error.message}`);
+  }
+
+  async listPoolDeliveriesAvailable(): Promise<Delivery[]> {
+    const { data, error } = await this.client()
+      .from('deliveries')
+      .select('*')
+      .eq('tipo', 'pool')
+      .eq('status', 'aguardando_entregador')
+      .order('created_at', { ascending: true });
+    if (error) throw new Error(`Falha ao listar entregas do pool: ${error.message}`);
+    return (data ?? []).map((r) => toDelivery(r as Record<string, unknown>));
+  }
+
+  async listMyDeliveries(): Promise<Delivery[]> {
+    const courier = await this.listMyCourier();
+    if (!courier) return [];
+    const { data, error } = await this.client()
+      .from('deliveries')
+      .select('*')
+      .eq('courier_id', courier.id)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar minhas entregas: ${error.message}`);
+    return (data ?? []).map((r) => toDelivery(r as Record<string, unknown>));
+  }
+
+  async listDeliveriesOfBusiness(businessId: string): Promise<Delivery[]> {
+    const { data, error } = await this.client()
+      .from('deliveries')
+      .select('*')
+      .eq('business_id', businessId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar entregas: ${error.message}`);
+    return (data ?? []).map((r) => toDelivery(r as Record<string, unknown>));
+  }
+
+  async getDeliveryOfOrder(orderId: string): Promise<Delivery | null> {
+    const { data, error } = await this.client()
+      .from('deliveries')
+      .select('*')
+      .eq('order_id', orderId)
+      .maybeSingle();
+    if (error) throw new Error(`Falha ao carregar a entrega: ${error.message}`);
+    return data ? toDelivery(data as Record<string, unknown>) : null;
+  }
+
+  async createDelivery(orderId: string, businessId: string, tipo: DeliveryType, courierId?: string | null): Promise<Delivery> {
+    if (tipo === 'proprio' && !courierId) {
+      throw new Error('Escolha o entregador próprio para esta entrega.');
+    }
+    const id = `DLV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const { data, error } = await this.client()
+      .from('deliveries')
+      .insert({
+        id,
+        order_id: orderId,
+        business_id: businessId,
+        tipo,
+        courier_id: tipo === 'proprio' ? courierId : null,
+        status: 'aguardando_entregador',
+      })
+      .select()
+      .single();
+    if (error || !data) throw new Error(`Falha ao criar a entrega: ${error?.message ?? 'sem retorno'}`);
+    return toDelivery(data as Record<string, unknown>);
+  }
+
+  async claimDelivery(deliveryId: string): Promise<void> {
+    const { error } = await this.client().rpc('claim_delivery', { p_delivery_id: deliveryId });
+    if (error) throw new Error(`Falha ao aceitar a entrega: ${error.message}`);
+  }
+
+  async updateDeliveryStatus(deliveryId: string, status: DeliveryStatus): Promise<void> {
+    const { error } = await this.client()
+      .from('deliveries')
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq('id', deliveryId);
+    if (error) throw new Error(`Falha ao atualizar a entrega: ${error.message}`);
+  }
+
+  async cancelDelivery(deliveryId: string): Promise<void> {
+    await this.updateDeliveryStatus(deliveryId, 'cancelado');
+  }
+
+  async sendCourierLocation(
+    deliveryId: string,
+    courierId: string,
+    latitude: number,
+    longitude: number,
+    precisaoM?: number | null,
+  ): Promise<void> {
+    // Uma linha por entrega (upsert por delivery_id): é a posição ATUAL,
+    // não um histórico — o trigger apaga a linha quando a entrega termina.
+    const { error } = await this.client()
+      .from('courier_locations')
+      .upsert(
+        { delivery_id: deliveryId, courier_id: courierId, latitude, longitude, precisao_m: precisaoM ?? null },
+        { onConflict: 'delivery_id' },
+      );
+    if (error) throw new Error(`Falha ao enviar a posição: ${error.message}`);
   }
 
   async listFavorites(): Promise<Business[]> {

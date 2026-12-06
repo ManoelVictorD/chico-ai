@@ -44,11 +44,19 @@
 - **Triggers amarram tudo**: mudança de status do pedido → histórico
   (`order_status_history`) + notificações (cliente + comerciante + motoboy);
   entrega → sincroniza o pedido; posição do motoboy → só durante a entrega
-  ativa, apagada ao fim (LGPD); reclamação → pedido em disputa → resolução.
+  ativa, apagada ao fim (LGPD); reclamação → pedido em disputa → resolução;
+  entrega do pool criada → notificação `entrega_disponivel` aos motoboys
+  disponíveis (009).
+- **Motoboys no app** (`src/views/CourierView.tsx` cadastro,
+  `src/views/CourierPanelView.tsx` painel, escolha por pedido no
+  `MerchantPanelView`, moderação no `AdminView`): o banco já tinha o
+  modelo híbrido (003), mas o app não tinha tela nenhuma de motoboy — a
+  seção foi implementada 2026-12-06 com a migration 009 (policy do pool
+  + notificação + leitura do pedido pelo motoboy).
 - **Auditoria append-only** (`audit_log` — quem, o quê, quando; só a lista de
   colunas alteradas, nunca valores) + `complaint_events` (linha do tempo da
   reclamação) + `subscription_events` (cobrança).
-- **Migrations idempotentes** (`supabase/migrations/001–008`), aplicadas pelo
+- **Migrations idempotentes** (`supabase/migrations/001–009`), aplicadas pelo
   workflow `.github/workflows/migrate-supabase.yml` (manual, via psql no
   pooler). Cada arquivo é transacional (falha desfaz o arquivo inteiro).
   Rollback: restaurar o backup do Supabase (Free tem backup diário) ou
@@ -97,7 +105,7 @@ som de notificação (ver `src/utils/som-notificacao.ts`).
 |---|---|
 | `ci.yml` | Em todo push/PR (testes, lint, build). |
 | `pages.yml` | Deploy do PWA no GitHub Pages (injeta `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` dos Secrets). |
-| `migrate-supabase.yml` | Manual (`workflow_dispatch`, opcional `admin_uuid` para o bootstrap do primeiro admin). Aplica 001–008 + verifica (RLS, políticas, categorias, funções, bucket, GRANTs, Realtime). |
+| `migrate-supabase.yml` | Manual (`workflow_dispatch`, opcional `admin_uuid` para o bootstrap do primeiro admin). Aplica 001–009 + verifica (RLS, políticas, categorias, funções, bucket, GRANTs, Realtime). |
 | `complaint-defaults.yml` | 1×/hora (cron) — chama `apply_complaint_defaults()` (reclamações sem resposta em 2h recebem a opção padrão). |
 
 ## Amarração (como tudo se liga)

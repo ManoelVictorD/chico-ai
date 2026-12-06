@@ -6,7 +6,8 @@
 // entram por cadastro do próprio comerciante, aprovado pelo admin.
 // Rotas: #/ (início) · #/categoria/:id · #/negocio/:id · #/ofertas ·
 // #/favoritos · #/carrinho · #/pedidos · #/comerciante (cadastro) ·
-// #/painel (comerciante) · #/admin · #/conta · #/privacidade.
+// #/painel (comerciante) · #/admin · #/conta · #/privacidade ·
+// #/entregador (cadastro de motoboy) · #/painel-entregador (motoboy).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { repo } from './api/directory';
@@ -38,6 +39,8 @@ import { MerchantPanelView } from './views/MerchantPanelView';
 import { AdminView } from './views/AdminView';
 import { AuthView } from './views/AuthView';
 import { PrivacyView } from './views/PrivacyView';
+import { CourierView } from './views/CourierView';
+import { CourierPanelView } from './views/CourierPanelView';
 
 type Route =
   | { name: 'home' }
@@ -51,7 +54,9 @@ type Route =
   | { name: 'panel' }
   | { name: 'admin' }
   | { name: 'account' }
-  | { name: 'privacy' };
+  | { name: 'privacy' }
+  | { name: 'courier' }
+  | { name: 'courier-panel' };
 
 const CART_KEY = 'chico-ai:carrinho';
 
@@ -82,6 +87,10 @@ function parseRoute(hash: string): Route {
       return { name: 'account' };
     case 'privacidade':
       return { name: 'privacy' };
+    case 'entregador':
+      return { name: 'courier' };
+    case 'painel-entregador':
+      return { name: 'courier-panel' };
     default:
       return { name: 'home' };
   }
@@ -338,7 +347,7 @@ export default function App() {
     { hash: '#/ofertas', label: 'Ofertas', icon: IconTag, current: route.name === 'offers' },
     { hash: '#/carrinho', label: 'Carrinho', icon: IconCart, current: route.name === 'cart', badge: cartCount(cart) },
     { hash: '#/favoritos', label: 'Favoritos', icon: IconHeart, current: route.name === 'favorites' },
-    { hash: '#/conta', label: 'Conta', icon: IconPlus, current: route.name === 'account' || route.name === 'panel' || route.name === 'admin' },
+    { hash: '#/conta', label: 'Conta', icon: IconPlus, current: route.name === 'account' || route.name === 'panel' || route.name === 'admin' || route.name === 'courier' || route.name === 'courier-panel' },
   ];
 
   return (
@@ -535,6 +544,14 @@ export default function App() {
             ) : null}
 
             {route.name === 'privacy' ? <PrivacyView /> : null}
+
+            {route.name === 'courier' ? (
+              <CourierView user={user} onGoToAccount={() => navigate('#/conta')} onOpenCourierPanel={() => navigate('#/painel-entregador')} />
+            ) : null}
+
+            {route.name === 'courier-panel' ? (
+              <CourierPanelView user={user} onGoToAccount={() => navigate('#/conta')} onGoToCourierSignup={() => navigate('#/entregador')} />
+            ) : null}
           </>
         )}
       </main>
@@ -545,6 +562,8 @@ export default function App() {
           <br />
           <a href="#/privacidade">Privacidade</a> · <a href="#/comerciante">Cadastrar meu negócio</a> ·{' '}
           <a href="#/painel">Painel do comerciante</a> · <a href="#/admin">Admin</a>
+          <br />
+          <a href="#/entregador">Quero entregar (motoboy)</a> · <a href="#/painel-entregador">Painel do motoboy</a>
           <br />
           {businesses.length} comércios no ar
         </p>

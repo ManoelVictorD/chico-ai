@@ -6,30 +6,40 @@ import { repo } from '../api/directory';
 import type { RepoStats } from '../api/repository';
 import { formatCents } from '../lib/money';
 import { MONETIZACAO } from '../lib/config';
-import type { Business, MerchantRegistration } from '../lib/types';
+import { COURIER_STATUS_LABELS, COURIER_VEHICLE_LABELS, type Business, type Courier, type MerchantRegistration } from '../lib/types';
 import { EmptyState, SectionTitle } from '../components/ui';
 
 export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => void }) {
   const [pending, setPending] = useState<Business[]>([]);
   const [registrations, setRegistrations] = useState<MerchantRegistration[]>([]);
   const [stats, setStats] = useState<RepoStats | null>(null);
+  const [pendingCouriers, setPendingCouriers] = useState<Courier[]>([]);
+  const [allCouriers, setAllCouriers] = useState<Courier[]>([]);
+  const [activeBusinesses, setActiveBusinesses] = useState<Business[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [rejectFor, setRejectFor] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [linkFor, setLinkFor] = useState<Record<string, string>>({});
 
   async function refresh() {
     setLoading(true);
     setError(null);
     try {
-      const [p, r, s] = await Promise.all([
+      const [p, r, s, pc, ac, ab] = await Promise.all([
         repo().listPendingBusinesses(),
         repo().listPendingRegistrations(),
         repo().getStats(),
+        repo().listPendingCouriers(),
+        repo().listAllCouriers(),
+        repo().listActiveBusinesses(),
       ]);
       setPending(p);
       setRegistrations(r);
       setStats(s);
+      setPendingCouriers(pc);
+      setAllCouriers(ac);
+      setActiveBusinesses(ab);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível carregar o admin.');
     } finally {
@@ -65,7 +75,39 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
     }
   }
 
+  async function handleApproveCourier(id: string) {
+    try {
+      await repo().approveCourier(id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível aprovar o motoboy.');
+    }
+  }
+
+  async function handleRejectCourier(id: string) {
+    try {
+      await repo().rejectCourier(id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível rejeitar o motoboy.');
+    }
+  }
+
+  async function handleLinkCourier(id: string) {
+    const businessId = linkFor[id] ?? '';
+    try {
+      await repo().linkCourierToBusiness(id, businessId === '' ? null : businessId);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível vincular o motoboy.');
+    }
+  }
+
   const regByBusiness = new Map(registrations.map((r) => [r.business_id, r]));
+  const businessName = (id: string | null) =>
+    id ? (activeBusinesses.find((b) => b.id === id)?.nome ?? pending.find((b) => b.id === id)?.nome ?? id) : 'Pool';
+  const approvedPoolCouriers = allCouriers.filter((c) => c.status === 'aprovado' && !c.business_id);
+  const linkedCouriers = allCouriers.filter((c) => c.business_id);
 
   return (
     <>
@@ -185,6 +227,99 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
             </article>
           );
         })
+      )}
+
+      <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+        Motoboys aguardando aprovação ({pendingCouriers.length})
+      </h3>
+      {loading ? (
+        <div className="card">
+          <p className="meta" style={{ margin: 0 }}>Carregando…</p>
+        </div>
+      ) : pendingCouriers.length === 0 ? (
+        <EmptyState title="Nenhum motoboy pendente." text="Os novos cadastros de entregadores aparecem aqui para aprovar ou rejeitar — ninguém entra entregando sem aprovação." />
+      ) : (
+        pendingCouriers.map((c) => (
+          <article key={c.id} className="card" aria-label={`Cadastro de ${c.nome}`}>
+            <strong>{c.nome}</strong>
+            <p className="meta" style={{ margin: '4px 0 0' }}>
+              {c.veiculo ? COURIER_VEHICLE_LABELS[c.veiculo] : 'Veículo não informado'}
+              {c.placa ? ` · placa ${c.placa}` : ''}
+              {c.cnh ? ` · CNH ${c.cnh}` : ''}
+              {c.telefone ? ` · ${c.telefone}` : ''}
+            </p>
+            <p className="meta" style={{ margin: '4px 0 0' }}>
+              Vínculo pedido: {businessName(c.business_id)}
+              {c.pix_chave ? ` · Pix: ${c.pix_chave}` : ' · sem Pix'}
+            </p>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => void handleApproveCourier(c.id)}>
+                Aprovar motoboy
+              </button>
+              <button type="button" className="btn btn-danger" onClick={() => void handleRejectCourier(c.id)}>
+                Rejeitar
+              </button>
+            </div>
+          </article>
+        ))
+      )}
+
+      <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+        Motoboys do pool aprovados — vincular a um comércio ({approvedPoolCouriers.length})
+      </h3>
+      <p className="meta" style={{ margin: '0 0 12px' }}>
+        Um motoboy do pool entrega para qualquer comércio. Para ele virar o
+        entregador próprio de um comércio, vincule aqui — só o admin muda o
+        vínculo (segurança). Para voltar ao pool, escolha “Pool”.
+      </p>
+      {approvedPoolCouriers.length === 0 && linkedCouriers.length === 0 ? (
+        <EmptyState title="Nenhum motoboy aprovado ainda." text="Quando um motoboy for aprovado, ele aparece aqui para vincular a um comércio, se for o caso." />
+      ) : (
+        <>
+          {approvedPoolCouriers.map((c) => (
+            <div key={c.id} className="card product-row">
+              <div className="product-info">
+                <strong>{c.nome}</strong>
+                <span className="product-price">
+                  {c.veiculo ? COURIER_VEHICLE_LABELS[c.veiculo] : ''}
+                  {c.disponivel ? ' · disponível' : ' · indisponível'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <select
+                  aria-label={`Vincular ${c.nome} a um comércio`}
+                  value={linkFor[c.id] ?? ''}
+                  onChange={(e) => setLinkFor((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                >
+                  <option value="">Pool</option>
+                  {activeBusinesses.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.nome}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="btn btn-primary" onClick={() => void handleLinkCourier(c.id)}>
+                  Vincular
+                </button>
+              </div>
+            </div>
+          ))}
+          {linkedCouriers.map((c) => (
+            <div key={c.id} className="card product-row">
+              <div className="product-info">
+                <strong>{c.nome}</strong>
+                <span className="product-price">
+                  Entregador próprio — {businessName(c.business_id)}
+                  {' · '}
+                  {COURIER_STATUS_LABELS[c.status]}
+                </span>
+              </div>
+              <button type="button" className="btn btn-ghost" onClick={() => void handleLinkCourier(c.id)}>
+                Voltar ao pool
+              </button>
+            </div>
+          ))}
+        </>
       )}
     </>
   );

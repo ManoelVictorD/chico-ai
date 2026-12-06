@@ -14,6 +14,10 @@ import type {
   BusinessEvent,
   CartItem,
   CategoryRecord,
+  Courier,
+  Delivery,
+  DeliveryStatus,
+  DeliveryType,
   MerchantRegistration,
   Offer,
   Order,
@@ -21,7 +25,7 @@ import type {
   PaymentMethod,
   Product,
 } from '../lib/types';
-import type { MerchantRegistrationInput, OfferInput } from './validation';
+import type { CourierInput, MerchantRegistrationInput, OfferInput } from './validation';
 
 export interface PlaceOrderInput {
   businessId: string;
@@ -91,6 +95,47 @@ export interface DirectoryRepository {
   listOrdersOfBusiness(businessId: string): Promise<Order[]>;
   listMyOrders(): Promise<Order[]>;
   updateOrderStatus(orderId: string, status: OrderStatus): Promise<void>;
+
+  // Motoboys / entregas (modelo híbrido — decisão do Manoel, ~14:21).
+  // O motoboy se cadastra (nasce 'pendente', admin aprova); o comerciante
+  // escolhe por pedido (próprio ou pool); o motoboy do pool aceita via
+  // claim_delivery (atômico). RLS + triggers travam o resto no banco.
+  submitCourierRegistration(input: CourierInput): Promise<Courier>;
+  /** Cadastro de entregador do usuário logado (ou null, se não cadastrou). */
+  listMyCourier(): Promise<Courier | null>;
+  /** Entregadores vinculados a um comércio (os próprios dele). */
+  listCouriersOfBusiness(businessId: string): Promise<Courier[]>;
+  /** Cadastros de motoboy aguardando aprovação (admin). */
+  listPendingCouriers(): Promise<Courier[]>;
+  /** Todos os motoboys (admin — para vincular um motoboy do pool a um comércio). */
+  listAllCouriers(): Promise<Courier[]>;
+  approveCourier(id: string): Promise<void>;
+  rejectCourier(id: string): Promise<void>;
+  /** O motoboy liga/desliga a disponibilidade (só aprovado aceita entrega). */
+  setCourierAvailable(id: string, disponivel: boolean): Promise<void>;
+  /** Admin vincula/desvincula um motoboy a um comércio (businessId null = pool). */
+  linkCourierToBusiness(id: string, businessId: string | null): Promise<void>;
+  /** Entregas do pool aguardando um motoboy (só o aprovado vê — policy 009). */
+  listPoolDeliveriesAvailable(): Promise<Delivery[]>;
+  /** Entregas do motoboy logado. */
+  listMyDeliveries(): Promise<Delivery[]>;
+  /** Entregas de um comércio. */
+  listDeliveriesOfBusiness(businessId: string): Promise<Delivery[]>;
+  /** Entrega de um pedido (ou null, se o comerciante ainda não escolheu). */
+  getDeliveryOfOrder(orderId: string): Promise<Delivery | null>;
+  createDelivery(orderId: string, businessId: string, tipo: DeliveryType, courierId?: string | null): Promise<Delivery>;
+  claimDelivery(deliveryId: string): Promise<void>;
+  updateDeliveryStatus(deliveryId: string, status: DeliveryStatus): Promise<void>;
+  cancelDelivery(deliveryId: string): Promise<void>;
+  /** Posição ao vivo do motoboy durante a entrega ativa (GPS — só durante
+   *  a entrega; o trigger apaga ao fim. Uma linha por entrega). */
+  sendCourierLocation(
+    deliveryId: string,
+    courierId: string,
+    latitude: number,
+    longitude: number,
+    precisaoM?: number | null,
+  ): Promise<void>;
 
   // Favoritos
   listFavorites(): Promise<Business[]>;

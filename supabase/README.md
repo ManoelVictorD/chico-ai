@@ -25,9 +25,70 @@ No SQL Editor do projeto, rode **nesta ordem**:
    e pedidos, `place_order` recriada (cartão online + taxa de entrega),
    e as **10 categorias base** (o app nasce vazio de comércios — as
    categorias precisam existir para o cadastro funcionar).
+3. `supabase/migrations/003_tracking_notificacoes_entregas.sql` —
+   rastreamento em tempo real (`order_status_history`), notificações
+   (tabela + trigger em cada mudança de status), entregadores híbridos
+   (`couriers`: próprio/pool, aprovação do admin) e entregas
+   (`deliveries`, `claim_delivery` atômico), idempotência do pedido e
+   bloqueio por assinatura.
+4. `supabase/migrations/004_assinatura_servicos_suporte.sql` — GRANTs
+   (sem eles o RLS nem é avaliado — o REST devolve 42501), produtos E
+   serviços (`tipo`, `duracao_min`, `consumo`), agendamentos
+   (`appointments`), assinatura mensal R$ 29 (campos + webhook),
+   central de ajuda (`help_articles`, 5 artigos) e suporte
+   (`support_tickets` — com `atendido_por` humano/agente_ia, caminho
+   aberto para o time de agentes), +10 categorias (20 no total).
+5. `supabase/migrations/005_rastreamento_gps.sql` — posição ao vivo do
+   entregador (`courier_locations`: só durante a entrega ativa, apagada
+   ao fim, LGPD) + Realtime.
+6. `supabase/migrations/006_chat_pedido.sql` — chat do pedido
+   (`order_messages`: só texto, cliente ↔ comerciante daquele pedido,
+   RLS + triggers de validação/antifraude) + notificação `nova_mensagem`.
+7. `supabase/migrations/007_reclamacoes_cupons.sql` — reclamações
+   (`complaints`: o comerciante decide entre as opções da categoria; se
+   não responder em 2h, o padrão automático; reabertura 1×), cupons
+   (`coupons`: desconto — nunca retira dinheiro de ninguém) e devolução
+   consensual do item (com os dois consentimentos, obrigatória).
+8. `supabase/migrations/008_promocoes.sql` — promoções por produto
+   (`promotions`: % ou preço fixo, vigência, expiração automática por
+   avaliação) + `place_order` v4 (preço promocional + cupom, server-side)
+   e `preco_vigente`.
+9. `supabase/migrations/009_correcoes_e2e_motoboys.sql` — correções
+   encontradas pelo E2E: `place_order` com uma só assinatura (a v3
+   ambígua removida — o PostgREST devolvia PGRST203), GRANTs das tabelas
+   006/007/008, policy do pool em `deliveries` (o motoboy aprovado vê
+   as entregas aguardando aceite), trigger `notify_pool_delivery`
+   (notificação `entrega_disponivel` aos motoboys disponíveis) e policy
+   `orders_select_courier` (o motoboy lê o pedido da entrega dele —
+   endereço para entregar).
 
 Não há seed de comércios: o app nasce vazio e os comércios entram por
 cadastro do próprio comerciante, aprovado pelo admin.
+
+## 2.1. Motoboys no app (seção que faltava — implementada 2026-12-06)
+
+O banco já tinha o modelo híbrido (003), mas o app não tinha NENHUMA
+tela de motoboy. Agora tem:
+
+- **Cadastro** (`#/entregador`): o motoboy se cadastra (nome, telefone,
+  veículo/placa, CNH se aplicável, Pix). Nasce `pendente`; vínculo pool
+  (padrão) ou próprio (só um comércio seu).
+- **Painel do motoboy** (`#/painel-entregador`): disponibilidade
+  (liga/desliga), entregas do pool esperando aceite (botão Aceitar —
+  `claim_delivery`), minhas entregas (avançar o status) e envio da
+  posição GPS durante a entrega ativa (botão — geolocalização do aparelho).
+- **Escolha do comerciante** (painel do comerciante, aba Pedidos): por
+  pedido, "entregador próprio" (escolhe um dos dele, aprovados) ou
+  "solicitar motoboy do pool" (os motoboys disponíveis são avisados).
+  Aba **Entregadores**: quem entrega por ele + como vincular.
+- **Admin** (`#/admin`): aprova/rejeita motoboys e vincula um motoboy do
+  pool a um comércio (só o admin muda o vínculo).
+- **Som de notificações**: quando chega uma notificação (novo pedido,
+  `entrega_disponivel`, mudança de status, mensagem, reclamação), o app
+  toca um som curto gerado pela Web Audio API (sem arquivo, sem
+  copyright) — dois tons: `pedido` (mais marcante) e `suave`. A
+  configuração liga/desliga fica em `#/conta` (padrão: ligado). No iOS o
+  áudio só toca depois de uma interação do usuário (política do Safari).
 
 ## 3. Criar o admin
 

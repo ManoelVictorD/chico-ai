@@ -166,6 +166,24 @@ export const merchantSettingsSchema = z
 
 export type MerchantSettingsInput = z.infer<typeof merchantSettingsSchema>;
 
+/** Cadastro de motoboy/entregador (modelo híbrido). Nasce 'pendente' —
+ *  a aprovação é do admin (o app nunca se auto-aprova). O vínculo
+ *  (business_id) só pode ser um comércio DO PRÓPRIO usuário — o
+ *  repositório confere antes de gravar (o motoboy do pool deixa vazio). */
+export const courierSchema = z.object({
+  nome: z.string().trim().min(2, 'Informe seu nome (mín. 2 letras).').max(80),
+  telefone: phoneSchema.optional().or(z.literal('')),
+  veiculo: z.enum(['moto', 'bicicleta', 'carro', 'outro'], {
+    message: 'Escolha o veículo.',
+  }),
+  placa: z.string().trim().max(10, 'Placa com no máximo 10 caracteres.').optional().or(z.literal('')),
+  cnh: z.string().trim().max(20, 'CNH com no máximo 20 caracteres.').optional().or(z.literal('')),
+  pix_chave: z.string().trim().max(120, 'Chave Pix com no máximo 120 caracteres.').optional().or(z.literal('')),
+  business_id: z.string().trim().max(60).optional().or(z.literal('')),
+});
+
+export type CourierInput = z.infer<typeof courierSchema>;
+
 export function formatPhoneE164(digits: string): string {
   // "38998750466" -> "+5538998750466"; já com DDI, só prefixa "+".
   if (digits.startsWith('55') && digits.length >= 12) return `+${digits}`;

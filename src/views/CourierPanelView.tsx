@@ -1,0 +1,338 @@
+// Painel do motoboy — o entregador logado vê as entregas do pool
+// disponíveis (aceita), as entregas dele (atualiza o status) e envia a
+// posição ao vivo durante a entrega ativa (GPS — o cliente acompanha no
+// mapa; a posição é apagada ao fim da entrega, LGPD).
+// RLS: o motoboy só vê as entregas dele + as do pool aguardando aceite.
+
+import { useEffect, useState } from 'react';
+import { repo } from '../api/directory';
+import type { AuthUser } from '../api/auth';
+import { formatCents } from '../lib/money';
+import {
+  COURIER_STATUS_LABELS,
+  COURIER_VEHICLE_LABELS,
+  DELIVERY_STATUS_LABELS,
+  type Business,
+  type Courier,
+  type Delivery,
+  type DeliveryStatus,
+  type Order,
+} from '../lib/types';
+import { EmptyState, SectionTitle } from '../components/ui';
+
+const NEXT_DELIVERY_STATUS: Record<DeliveryStatus, DeliveryStatus | null> = {
+  aguardando_entregador: null,
+  aceita: 'retirado',
+  retirado: 'a_caminho',
+  a_caminho: 'entregue',
+  entregue: null,
+  cancelado: null,
+};
+
+export function CourierPanelView({
+  user,
+  onGoToAccount,
+  onGoToCourierSignup,
+}: {
+  user: AuthUser | null;
+  onGoToAccount: () => void;
+  onGoToCourierSignup: () => void;
+}) {
+  const [courier, setCourier] = useState<Courier | null>(null);
+  const [pool, setPool] = useState<Delivery[]>([]);
+  const [mine, setMine] = useState<Delivery[]>([]);
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [orders, setOrders] = useState<Record<string, Order>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function refresh() {
+    setLoading(true);
+    setError(null);
+    try {
+      const c = await repo().listMyCourier();
+      setCourier(c);
+      if (c && c.status === 'aprovado') {
+        const [p, m, bs] = await Promise.all([
+          repo().listPoolDeliveriesAvailable(),
+          repo().listMyDeliveries(),
+          repo().listActiveBusinesses(),
+        ]);
+        setPool(p);
+        setMine(m);
+        setBusinesses(bs);
+        // Pedidos das entregas (o motoboy lê o pedido da entrega dele —
+        // policy "orders_select_courier", 009: endereço + total + itens).
+        // O RLS devolve só os pedidos que ele pode ver; o resto fica vazio
+        // sem quebrar o painel.
+        try {
+          const list = await repo().listMyOrders();
+          const map: Record<string, Order> = {};
+          for (const o of list) map[o.id] = o;
+          setOrders(map);
+        } catch {
+          setOrders({});
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível carregar o painel.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (user) void refresh();
+    else setLoading(false);
+  }, [user]);
+
+  if (!user) {
+    return (
+      <>
+        <SectionTitle title="Painel do motoboy" sub="Suas entregas e o pool da cidade" />
+        <div className="card" style={{ marginTop: 12 }}>
+          <p style={{ margin: 0 }}>Entre com a sua conta de entregador para ver suas entregas.</p>
+          <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 12 }} onClick={onGoToAccount}>
+            Entrar com minha conta
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  if (loading) {
+    return (
+      <>
+        <SectionTitle title="Painel do motoboy" sub="Suas entregas e o pool da cidade" />
+        <div className="card" style={{ marginTop: 12 }}>
+          <p className="meta" style={{ margin: 0 }}>Carregando…</p>
+        </div>
+      </>
+    );
+  }
+
+  if (!courier) {
+    return (
+      <>
+        <SectionTitle title="Painel do motoboy" sub="Suas entregas e o pool da cidade" />
+        <div style={{ marginTop: 12 }}>
+          <EmptyState
+            title="Você ainda não se cadastrou como entregador."
+            text="O cadastro leva 2 minutos e precisa da aprovação do admin — depois disso, as entregas do pool aparecem aqui."
+          />
+          <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 12 }} onClick={onGoToCourierSignup}>
+            Quero entregar (cadastrar)
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  // A partir daqui o courier existe (o return acima cobre o null) — mas
+  // o TS não estreita state dentro de closures: captura em const locais.
+  const courierId = courier.id;
+  const courierDisponivel = courier.disponivel;
+
+  const businessName = (id: string) => businesses.find((b) => b.id === id)?.nome ?? id;
+  const active = mine.filter((d) => ['aceita', 'retirado', 'a_caminho'].includes(d.status));
+
+  async function handleClaim(deliveryId: string) {
+    setError(null);
+    setInfo(null);
+    setBusyId(deliveryId);
+    try {
+      await repo().claimDelivery(deliveryId);
+      setInfo('Entrega aceita — ela agora é sua. Retire no comércio e atualize o status.');
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível aceitar a entrega.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleAdvance(deliveryId: string, next: DeliveryStatus) {
+    setError(null);
+    setInfo(null);
+    setBusyId(deliveryId);
+    try {
+      await repo().updateDeliveryStatus(deliveryId, next);
+      setInfo(`Entrega atualizada: ${DELIVERY_STATUS_LABELS[next]}.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível atualizar a entrega.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSendPosition(delivery: Delivery) {
+    setError(null);
+    setInfo(null);
+    if (!('geolocation' in navigator)) {
+      setError('Este aparelho/navegador não tem geolocalização — a posição não pode ser enviada.');
+      return;
+    }
+    setBusyId(delivery.id);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await repo().sendCourierLocation(
+            delivery.id,
+            courierId,
+            pos.coords.latitude,
+            pos.coords.longitude,
+            pos.coords.accuracy,
+          );
+          setInfo('Posição enviada — o cliente vê a moto se movendo no mapa.');
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Não foi possível enviar a posição.');
+        } finally {
+          setBusyId(null);
+        }
+      },
+      () => {
+        setError('Permita a localização do aparelho para enviar sua posição durante a entrega.');
+        setBusyId(null);
+      },
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
+  }
+
+  async function handleToggleDisponivel() {
+    setError(null);
+    try {
+      await repo().setCourierAvailable(courierId, !courierDisponivel);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível mudar a disponibilidade.');
+    }
+  }
+
+  return (
+    <>
+      <SectionTitle title="Painel do motoboy" sub="Suas entregas e o pool da cidade" />
+      {error ? <p className="form-error" style={{ marginTop: 12 }}>{error}</p> : null}
+      {info ? <p className="form-ok" style={{ marginTop: 12 }}>{info}</p> : null}
+
+      <div className="card" style={{ marginTop: 12 }}>
+        <strong>{courier.nome}</strong>
+        <p className="meta" style={{ margin: '4px 0 0' }}>
+          {courier.veiculo ? COURIER_VEHICLE_LABELS[courier.veiculo] : 'Veículo não informado'}
+          {courier.placa ? ` · placa ${courier.placa}` : ''}
+          {' · '}
+          <span className={`badge ${courier.status === 'aprovado' ? 'badge-open' : 'badge-closed'}`}>
+            {COURIER_STATUS_LABELS[courier.status]}
+          </span>
+        </p>
+        {courier.status === 'aprovado' ? (
+          <div className="check-row" style={{ marginTop: 10 }}>
+            <label htmlFor="p-disp">
+              <input id="p-disp" type="checkbox" checked={courier.disponivel} onChange={() => void handleToggleDisponivel()} />
+              Disponível para aceitar entregas agora
+            </label>
+          </div>
+        ) : (
+          <p className="meta" style={{ margin: '10px 0 0' }}>
+            Seu cadastro está {COURIER_STATUS_LABELS[courier.status].toLowerCase()} — quando o admin
+            aprovar, as entregas do pool aparecem aqui.
+          </p>
+        )}
+      </div>
+
+      {courier.status === 'aprovado' ? (
+        <>
+          <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+            Entregas do pool esperando um motoboy ({pool.length})
+          </h3>
+          {pool.length === 0 ? (
+            <EmptyState title="Nada esperando agora." text="Quando um comércio solicitar um motoboy do pool, a entrega aparece aqui — e você recebe a notificação (com som)." />
+          ) : (
+            pool.map((d) => (
+              <article key={d.id} className="card" aria-label={`Entrega ${d.id}`}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <strong>{businessName(d.business_id)}</strong>
+                  <span className="badge badge-open">{DELIVERY_STATUS_LABELS[d.status]}</span>
+                </div>
+                <p className="meta" style={{ margin: '6px 0 0' }}>
+                  Pedido {d.order_id}
+                  {orders[d.order_id] ? ` · total ${formatCents(orders[d.order_id].total_centavos)}` : ''}
+                  {orders[d.order_id]?.entrega ? ` · ${orders[d.order_id].entrega}` : ''}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block"
+                  style={{ marginTop: 12 }}
+                  disabled={busyId === d.id || !courier.disponivel}
+                  onClick={() => void handleClaim(d.id)}
+                >
+                  {busyId === d.id ? 'Aceitando…' : courier.disponivel ? 'Aceitar esta entrega' : 'Ligue a disponibilidade para aceitar'}
+                </button>
+              </article>
+            ))
+          )}
+
+          <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+            Minhas entregas ({mine.length})
+          </h3>
+          {mine.length === 0 ? (
+            <EmptyState title="Nenhuma entrega sua ainda." text="Aceite uma entrega do pool acima — ela aparece aqui para você atualizar o status." />
+          ) : (
+            mine.map((d) => {
+              const next = NEXT_DELIVERY_STATUS[d.status];
+              const isActive = ['aceita', 'retirado', 'a_caminho'].includes(d.status);
+              return (
+                <article key={d.id} className="card" aria-label={`Entrega ${d.id}`}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <strong>{businessName(d.business_id)}</strong>
+                    <span className={`badge ${d.status === 'cancelado' ? 'badge-closed' : 'badge-open'}`}>
+                      {DELIVERY_STATUS_LABELS[d.status]}
+                    </span>
+                  </div>
+                  <p className="meta" style={{ margin: '6px 0 0' }}>
+                    Pedido {d.order_id} · {d.tipo === 'pool' ? 'pool' : 'entregador próprio'}
+                    {orders[d.order_id] ? ` · total ${formatCents(orders[d.order_id].total_centavos)}` : ''}
+                    {orders[d.order_id]?.entrega ? ` · ${orders[d.order_id].entrega}` : ''}
+                  </p>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                    {next ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ flex: 1 }}
+                        disabled={busyId === d.id}
+                        onClick={() => void handleAdvance(d.id, next)}
+                      >
+                        Avançar: {DELIVERY_STATUS_LABELS[next]}
+                      </button>
+                    ) : null}
+                    {isActive ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ flex: 1 }}
+                        disabled={busyId === d.id}
+                        onClick={() => void handleSendPosition(d)}
+                      >
+                        Enviar minha posição (GPS)
+                      </button>
+                    ) : null}
+                  </div>
+                  {isActive ? (
+                    <p className="meta" style={{ margin: '8px 0 0' }}>
+                      Envie sua posição durante a entrega — o cliente acompanha a moto no
+                      mapa. A posição é apagada quando a entrega termina.
+                    </p>
+                  ) : null}
+                </article>
+              );
+            })
+          )}
+          {active.length > 0 ? null : null}
+        </>
+      ) : null}
+    </>
+  );
+}

@@ -26,8 +26,15 @@ contexto:
 - **Comerciante:** cadastra o negócio **sem CNPJ** (CNPJ é opcional),
   monta o catálogo de produtos, publica ofertas, acompanha pedidos e muda
   o status (enviado → confirmado → preparando → a caminho → entregue),
-  configura Pix, entrega/retirada e Mercado Pago no painel.
-- **Admin:** aprova cadastros, acompanha métricas e a monetização.
+  configura Pix, entrega/retirada e Mercado Pago no painel. Por pedido,
+  escolhe quem entrega: o entregador próprio dele ou um motoboy do pool.
+- **Motoboy/entregador:** se cadastra no app (`#/entregador`), é aprovado
+  pelo admin e entrega pelo pool (aceita as entregas disponíveis) ou como
+  entregador próprio de um comércio — com painel próprio
+  (`#/painel-entregador`), disponibilidade liga/desliga e GPS ao vivo
+  durante a entrega.
+- **Admin:** aprova cadastros (comerciantes E motoboys), vincula motoboys
+  do pool aos comércios, acompanha métricas e a monetização.
 
 O app começa vazio: o primeiro comércio aparece quando o primeiro
 comerciante se cadastra e o admin aprova. O cadastro é aberto — qualquer
@@ -113,7 +120,7 @@ O app guarda dados de pessoas — segurança é critério prioritário, não
 opcional. Camadas implementadas (detalhe em `docs/seguranca.md`):
 
 - **Supabase (free tier):** Postgres + Auth + Storage + Edge Functions.
-- **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001–008`).
+- **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001–009`).
 - **Auth:** email + senha forte (mín. 8 caracteres, letra + número) + Google
   OAuth 2.0 + link por e-mail; perfil com nome, telefone e endereço de entrega
   (editável na conta); papel (`morador`/`comerciante`/`admin`) definido por

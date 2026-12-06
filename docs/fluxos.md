@@ -27,10 +27,19 @@
 
 ## 3. Cadastro de motoboy (pool ou próprio)
 
-1. O motoboy se cadastra (nome, telefone, veículo/placa, CNH se aplicável,
-   Pix para recebimento; `business_id` NULL = pool, ou o comércio dele).
-2. Nasce `pendente`; o admin aprova (`status = 'aprovado'`, `disponivel = true`).
+1. O motoboy se cadastra **no app** (`#/entregador`: nome, telefone,
+   veículo/placa, CNH se aplicável, Pix para recebimento; `business_id`
+   NULL = pool, ou o comércio dele — só um comércio seu).
+2. Nasce `pendente`; o admin aprova em `#/admin`
+   (`status = 'aprovado'`, `disponivel = true`).
 3. Ninguém entrega sem aprovação (o mesmo padrão do comerciante).
+4. O motoboy aprovado liga a disponibilidade no painel dele
+   (`#/painel-entregador`) e passa a ver as entregas do pool esperando
+   aceite (e a receber a notificação `entrega_disponivel`).
+5. Para virar entregador próprio de um comércio, o admin vincula o
+   motoboy do pool ao comércio (também em `#/admin` — só o admin muda o
+   vínculo). O comerciante vê os entregadores dele na aba Entregadores
+   do painel.
 
 ## 4. Catálogo (produto/serviço) + promoção
 

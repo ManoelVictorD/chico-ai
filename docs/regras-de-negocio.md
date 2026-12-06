@@ -56,6 +56,23 @@
 - A entrega fica vinculada ao pedido (quem entrega, status, horários de
   retirada/entrega). O cliente acompanha (tracking) e recebe notificações.
 - RLS: motoboy só vê as entregas dele; comerciante só as dele; admin vê tudo.
+- **No app (implementado 2026-12-06 — a seção que faltava):**
+  - Cadastro em `#/entregador` (o motoboy se cadastra com a própria conta;
+    o vínculo próprio só aceita um comércio dele — o app confere).
+  - Painel do motoboy em `#/painel-entregador`: disponibilidade
+    (liga/desliga), entregas do pool esperando aceite, minhas entregas
+    (avançar o status) e envio da posição GPS durante a entrega ativa.
+  - Painel do comerciante: aba **Entregadores** (quem entrega por ele) e,
+    em cada pedido confirmado/em preparo, a escolha **próprio ou pool**.
+  - Admin (`#/admin`): aprova/rejeita motoboys e vincula um motoboy do pool
+    a um comércio (só o admin muda o vínculo).
+  - O motoboy do pool **vê** as entregas aguardando aceite (policy
+    `deliveries_select_pool_disponiveis`, 009) e é **avisado** por
+    notificação `entrega_disponivel` (trigger, 009) — sem isso o pool não
+    funcionaria: ele nunca saberia que há entrega esperando. O motoboy
+    **lê o pedido da entrega dele** (policy `orders_select_courier`, 009:
+    endereço para entregar) — o telefone do cliente não está no pedido; o
+    contato com o cliente continua pelo comerciante (chat do pedido).
 
 ## 5. Acompanhamento (tracking) e notificações
 

@@ -265,6 +265,7 @@ O app assina e vê cada mudança na hora (tracking + notificações in-app + age
 | `006_chat_pedido.sql` | Chat do pedido (cliente ↔ comerciante, só texto, v1), RLS, notificação de mensagem nova, Realtime. |
 | `007_reclamacoes_cupons.sql` | Reclamações (opções por categoria, comerciante decide, padrão automático em 2h, reabertura 1×), cupons (uso único, validado no servidor), devolução consensual (os dois consentimentos, obrigatória), estados `em_disputa`/`problema_na_entrega`. |
 | `008_promocoes.sql` | Promoções (%, preço fixo, vigência, limite, expiração automática), `preco_vigente`, `place_order` v4 (promoção + cupom no total). |
+| `009_correcoes_e2e_motoboys.sql` | Correções do E2E: `place_order` com uma só assinatura (v3 ambígua removida — PGRST203), GRANTs 006/007/008, policy do pool em `deliveries` (motoboy aprovado vê entregas aguardando aceite), trigger `notify_pool_delivery` (`entrega_disponivel`), policy `orders_select_courier` (motoboy lê o pedido da entrega dele). |
 
 Aplicação: workflow manual `.github/workflows/migrate-supabase.yml`
 (`Actions → Migrar Supabase → Run workflow`) ou SQL Editor do painel.

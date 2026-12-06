@@ -332,6 +332,89 @@ export interface Promotion {
   criado_em: string;
 }
 
+/** Motoboy/entregador — modelo HÍBRIDO (decisão do Manoel, ~14:21).
+ *  Dois tipos no mesmo cadastro: (a) entregador PRÓPRIO do comerciante
+ *  (business_id = o comércio dele) e (b) motoboy do POOL (business_id
+ *  NULL — disponível para pedidos de qualquer comércio). Nasce 'pendente'
+ *  e precisa de APROVAÇÃO do admin — ninguém entra entregando sem
+ *  aprovação (mesmo padrão do comerciante). */
+export type CourierStatus = 'pendente' | 'aprovado' | 'rejeitado' | 'inativo';
+
+export const COURIER_STATUS_LABELS: Record<CourierStatus, string> = {
+  pendente: 'Aguardando aprovação',
+  aprovado: 'Aprovado',
+  rejeitado: 'Rejeitado',
+  inativo: 'Inativo',
+};
+
+export type CourierVehicle = 'moto' | 'bicicleta' | 'carro' | 'outro';
+
+export const COURIER_VEHICLE_LABELS: Record<CourierVehicle, string> = {
+  moto: 'Moto',
+  bicicleta: 'Bicicleta',
+  carro: 'Carro',
+  outro: 'Outro veículo',
+};
+
+export interface Courier {
+  id: string;
+  /** Dono do cadastro (auth.uid() — o motoboy entra com a própria conta). */
+  user_id: string | null;
+  nome: string;
+  telefone: string | null;
+  veiculo: CourierVehicle | null;
+  placa: string | null;
+  /** CNH, se aplicável (moto/carro). Opcional. */
+  cnh: string | null;
+  /** Chave Pix para receber as entregas. */
+  pix_chave: string | null;
+  /** NULL = pool; preenchido = entregador próprio daquele comércio. */
+  business_id: string | null;
+  cidade: string;
+  status: CourierStatus;
+  /** O motoboy liga/desliga quando está disponível para aceitar entregas. */
+  disponivel: boolean;
+  criado_em: string;
+}
+
+/** Entrega vinculada a um pedido (uma por pedido). O comerciante escolhe,
+ *  por pedido: 'proprio' (designa um entregador dele — já nasce 'aceita')
+ *  ou 'pool' (solicita um motoboy — nasce sem entregador, até alguém
+ *  aceitar via claim_delivery). Máquina de estados validada por trigger:
+ *  aguardando_entregador → aceita → retirado → a_caminho → entregue
+ *  (qualquer estado → cancelado). Quando a entrega sai/entrega, o pedido
+ *  acompanha (trigger sync_delivery_to_order). */
+export type DeliveryType = 'proprio' | 'pool';
+
+export type DeliveryStatus =
+  | 'aguardando_entregador'
+  | 'aceita'
+  | 'retirado'
+  | 'a_caminho'
+  | 'entregue'
+  | 'cancelado';
+
+export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
+  aguardando_entregador: 'Aguardando entregador',
+  aceita: 'Aceita pelo entregador',
+  retirado: 'Retirado no comércio',
+  a_caminho: 'A caminho',
+  entregue: 'Entregue',
+  cancelado: 'Cancelada',
+};
+
+export interface Delivery {
+  id: string;
+  order_id: string;
+  courier_id: string | null;
+  business_id: string;
+  tipo: DeliveryType;
+  status: DeliveryStatus;
+  retirado_em: string | null;
+  entregue_em: string | null;
+  criado_em: string;
+}
+
 /** Item do carrinho (só no aparelho, sem conta). */
 export interface CartItem {
   product_id: string;
