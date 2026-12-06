@@ -12,15 +12,51 @@
 // - Idempotente: se o pedido já tem preferência, devolve a mesma (o cliente
 //   pode ter fechado a aba do Mercado Pago e precisa reabrir o pagamento).
 //
+// - Retry com backoff nas chamadas ao Mercado Pago (resiliência): uma
+//   falha transitória (rede, 5xx) não derruba o checkout — tenta de novo.
+// - CORS restrito à origem do app (não '*').
+//
 // Segredos da função (supabase secrets set):
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+const APP_ORIGINS = [
+  'https://manoelvictord.github.io',
+  'http://localhost:5173',
+];
+
+function corsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? '';
+  const allowed = APP_ORIGINS.includes(origin) ? origin : APP_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  };
+}
+
+/** fetch com retry e backoff exponencial (falha transitória não derruba). */
+async function fetchWithRetry(url: string, init: RequestInit, attempts = 3): Promise<Response> {
+  let lastError: unknown = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(url, init);
+      if (res.status >= 500 && i < attempts - 1) {
+        await sleep(500 * 2 ** i);
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastError = err;
+      if (i < attempts - 1) await sleep(500 * 2 ** i);
+    }
+  }
+  throw lastError ?? new Error('Falha ao chamar o Mercado Pago.');
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 interface OrderRow {
   id: string;
@@ -45,8 +81,9 @@ interface BusinessRow {
 }
 
 Deno.serve(async (req) => {
+  const headers = corsHeaders(req);
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers });
   }
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -60,14 +97,14 @@ Deno.serve(async (req) => {
     const token = authHeader.replace('Bearer ', '');
     const { data: { user }, error: authError } = await admin.auth.getUser(token);
     if (authError || !user) {
-      return json({ error: 'Não autenticado.' }, 401);
+      return json({ error: 'Não autenticado.' }, 401, headers);
     }
 
     const body = await req.json().catch(() => ({}));
     const orderId = String(body.order_id ?? '');
     const origin = String(body.origin ?? '').replace(/\/$/, '');
     if (!orderId || !origin) {
-      return json({ error: 'Pedido ou origem inválidos.' }, 400);
+      return json({ error: 'Pedido ou origem inválidos.' }, 400, headers);
     }
 
     // 2. Carrega o pedido e valida: dono, pagamento e status.
@@ -77,21 +114,21 @@ Deno.serve(async (req) => {
       .eq('id', orderId)
       .single();
     if (orderError || !order) {
-      return json({ error: 'Pedido não encontrado.' }, 404);
+      return json({ error: 'Pedido não encontrado.' }, 404, headers);
     }
     const o = order as unknown as OrderRow;
     if (o.customer_id !== user.id) {
-      return json({ error: 'Este pedido não é seu.' }, 403);
+      return json({ error: 'Este pedido não é seu.' }, 403, headers);
     }
     if (o.pagamento !== 'cartao_online') {
-      return json({ error: 'Este pedido não é por cartão online.' }, 400);
+      return json({ error: 'Este pedido não é por cartão online.' }, 400, headers);
     }
     if (o.status !== 'enviado') {
-      return json({ error: 'Este pedido já foi processado.' }, 400);
+      return json({ error: 'Este pedido já foi processado.' }, 400, headers);
     }
     // Idempotência: preferência já criada → devolve a mesma.
     if (o.mp_preference_id && o.mp_init_point) {
-      return json({ init_point: o.mp_init_point, preference_id: o.mp_preference_id });
+      return json({ init_point: o.mp_init_point, preference_id: o.mp_preference_id }, 200, headers);
     }
 
     // 3. Carrega o comércio e valida a configuração do Mercado Pago.
@@ -101,11 +138,11 @@ Deno.serve(async (req) => {
       .eq('id', o.business_id)
       .single();
     if (bizError || !business) {
-      return json({ error: 'Comércio não encontrado.' }, 404);
+      return json({ error: 'Comércio não encontrado.' }, 404, headers);
     }
     const b = business as unknown as BusinessRow;
     if (!b.mp_ativo || !b.mp_public_key || b.mp_taxa_percentual === null || !b.mp_access_token_vault_id) {
-      return json({ error: 'Este comércio ainda não configurou o pagamento por cartão online.' }, 400);
+      return json({ error: 'Este comércio ainda não configurou o pagamento por cartão online.' }, 400, headers);
     }
 
     // 4. Lê o access token do Vault (só a função, com service_role, vê o segredo).
@@ -116,7 +153,7 @@ Deno.serve(async (req) => {
       .single();
     const accessToken = (secret as { decrypted_secret?: string } | null)?.decrypted_secret;
     if (secretError || !accessToken) {
-      return json({ error: 'O Mercado Pago deste comércio ainda não foi ativado pelo administrador.' }, 400);
+      return json({ error: 'O Mercado Pago deste comércio ainda não foi ativado pelo administrador.' }, 400, headers);
     }
 
     // 5. Monta os itens da preferência a partir do snapshot do pedido.
@@ -158,7 +195,7 @@ Deno.serve(async (req) => {
       statement_descriptor: 'CHICO AI',
     };
 
-    const mpRes = await fetch('https://api.mercadopago.com/checkout/preferences', {
+    const mpRes = await fetchWithRetry('https://api.mercadopago.com/checkout/preferences', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -169,11 +206,11 @@ Deno.serve(async (req) => {
     if (!mpRes.ok) {
       const detail = await mpRes.text();
       console.error('Mercado Pago recusou a preferência:', mpRes.status, detail.slice(0, 300));
-      return json({ error: 'O Mercado Pago recusou o checkout. Confira a configuração do comércio e tente de novo.' }, 502);
+      return json({ error: 'O Mercado Pago recusou o checkout. Confira a configuração do comércio e tente de novo.' }, 502, headers);
     }
     const mpData = await mpRes.json() as { id: string; init_point: string };
     if (!mpData.id || !mpData.init_point) {
-      return json({ error: 'O Mercado Pago não devolveu o link de pagamento.' }, 502);
+      return json({ error: 'O Mercado Pago não devolveu o link de pagamento.' }, 502, headers);
     }
 
     // 6. Grava a preferência no pedido (para acompanhar e reabrir).
@@ -182,16 +219,16 @@ Deno.serve(async (req) => {
       .update({ mp_preference_id: mpData.id, mp_init_point: mpData.init_point })
       .eq('id', o.id);
 
-    return json({ init_point: mpData.init_point, preference_id: mpData.id });
+    return json({ init_point: mpData.init_point, preference_id: mpData.id }, 200, headers);
   } catch (err) {
     console.error('create-mp-preference falhou:', err);
-    return json({ error: 'Não foi possível abrir o pagamento com cartão.' }, 500);
+    return json({ error: 'Não foi possível abrir o pagamento com cartão.' }, 500, headers);
   }
 });
 
-function json(body: Record<string, unknown>, status = 200): Response {
+function json(body: Record<string, unknown>, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
   });
 }
