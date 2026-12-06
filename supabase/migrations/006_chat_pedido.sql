@@ -234,7 +234,16 @@ create trigger order_messages_audit
 
 -- ============ 6. Realtime ============
 -- O chat usa a mesma infra de Realtime do rastreamento/notificações.
-
-alter publication supabase_realtime add table public.order_messages;
+-- Idempotente (só adiciona se ainda não for membro — re-rodar não falha).
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'order_messages'
+  ) then
+    alter publication supabase_realtime add table public.order_messages;
+  end if;
+  alter table public.order_messages replica identity full;
+end $$;
 
 commit;
