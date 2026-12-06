@@ -68,6 +68,11 @@ No SQL Editor do projeto, rode **nesta ordem**:
     `is_order_courier()` SECURITY DEFINER (a policy direta da 009
     causava recursão infinita de RLS, 42P17, em tudo que tocava pedido +
     entrega ao mesmo tempo).
+11. `supabase/migrations/011_claim_delivery_deterministico.sql` —
+    `claim_delivery` determinístico: sem ORDER BY, com mais de um
+    cadastro de entregador aprovado o aceite ia para o entregador
+    errado (e o GPS recusava a posição depois); agora vale o cadastro
+    mais recente (`order by criado_em desc limit 1`).
 
 Não há seed de comércios: o app nasce vazio e os comércios entram por
 cadastro do próprio comerciante, aprovado pelo admin.

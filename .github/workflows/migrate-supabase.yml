@@ -16,7 +16,7 @@
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
 #   - Sem entrada: aplica as migrations 001 + 002 + 003 + 004 + 005 + 006 +
-#     007 + 008 + 009 + 010 e verifica (RLS, políticas, categorias, funções, bucket).
+#     007 + 008 + 009 + 010 + 011 e verifica (RLS, políticas, categorias, funções, bucket).
 #     Seguro re-rodar: as migrations são idempotentes (IF NOT EXISTS /
 #     DROP IF EXISTS / ON CONFLICT) e cada arquivo é transacional
 #     (begin/commit) — falha no meio desfaz o arquivo inteiro.
@@ -71,7 +71,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010
+      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -98,6 +98,8 @@ jobs:
           $PSQL -f supabase/migrations/009_correcoes_e2e_motoboys.sql
           echo "== 010_correcoes_recursao_rls_preco.sql =="
           $PSQL -f supabase/migrations/010_correcoes_recursao_rls_preco.sql
+          echo "== 011_claim_delivery_deterministico.sql =="
+          $PSQL -f supabase/migrations/011_claim_delivery_deterministico.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -176,6 +178,8 @@ jobs:
           $PSQL -c "SELECT count(*) AS fn_courier FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='is_order_courier';"
           echo "== preco_vigente qualificado (esperado: 1) =="
           $PSQL -c "SELECT count(*) AS pv_qualificado FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='preco_vigente' AND pg_get_functiondef(p.oid) LIKE '%p.preco_centavos%';"
+          echo "== claim_delivery determinístico (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS claim_det FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='claim_delivery' AND pg_get_functiondef(p.oid) LIKE '%order by criado_em desc%';"
           echo "== Realtime (esperado: 11 tabelas) =="
           $PSQL -c "SELECT count(*) AS realtime_tabelas FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public';"
           $PSQL -c "SELECT tablename FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' ORDER BY tablename;"

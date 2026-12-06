@@ -267,6 +267,7 @@ O app assina e vê cada mudança na hora (tracking + notificações in-app + age
 | `008_promocoes.sql` | Promoções (%, preço fixo, vigência, limite, expiração automática), `preco_vigente`, `place_order` v4 (promoção + cupom no total). |
 | `009_correcoes_e2e_motoboys.sql` | Correções do E2E: `place_order` com uma só assinatura (v3 ambígua removida — PGRST203), GRANTs 006/007/008, policy do pool em `deliveries` (motoboy aprovado vê entregas aguardando aceite), trigger `notify_pool_delivery` (`entrega_disponivel`), policy `orders_select_courier` (motoboy lê o pedido da entrega dele). |
 | `010_correcoes_recursao_rls_preco.sql` | Correções do E2E: `preco_vigente` com coluna qualificada (42702 — o `place_order` inteiro falhava), função `is_order_courier()` SECURITY DEFINER e policy `orders_select_courier` via ela (a policy direta da 009 causava recursão infinita de RLS, 42P17). |
+| `011_claim_delivery_deterministico.sql` | Correção do E2E: `claim_delivery` determinístico — sem ORDER BY, com mais de um cadastro aprovado o aceite ia para o entregador errado (e o GPS recusava a posição depois); agora vale o cadastro mais recente. |
 
 Aplicação: workflow manual `.github/workflows/migrate-supabase.yml`
 (`Actions → Migrar Supabase → Run workflow`) ou SQL Editor do painel.

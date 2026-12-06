@@ -1047,6 +1047,42 @@ export class SupabaseRepository implements DirectoryRepository {
       categoriaId = slug;
     }
     const ownerId = session.session.user.id;
+    // A ORDEM importa: registrations.business_id referencia businesses(id)
+    // (FK) — o comércio tem que existir ANTES do registro. Inserir o
+    // registro primeiro quebra o cadastro inteiro (409, violação de FK) e
+    // nenhum comércio é criado. O RLS exige owner_id = auth.uid() e
+    // status='pendente' — o cadastro do comerciante nasce pendente.
+    const { error: bizError } = await this.client().from('businesses').insert({
+      id: businessId,
+      owner_id: ownerId,
+      nome: parsed.nome,
+      categoria_id: categoriaId,
+      descricao: parsed.descricao || null,
+      endereco: parsed.endereco || null,
+      bairro: parsed.bairro || null,
+      cep: '39387-000',
+      telefone: parsed.telefone ? formatPhoneE164(parsed.telefone) : null,
+      whatsapp: parsed.whatsapp ? formatPhoneE164(parsed.whatsapp) : null,
+      pix_chave: parsed.pix_chave || null,
+      pix_tipo: parsed.pix_tipo || null,
+      horario_original: parsed.horario_texto || null,
+      foto_url: parsed.foto_url || null,
+      verificado: false,
+      status: 'pendente',
+      plano_status: 'trial',
+      fonte: 'cadastro do comerciante',
+      observacao: `Cadastro via app (registro ${id}).`,
+      cnpj: parsed.cnpj || null,
+      aceita_entrega: parsed.aceita_entrega ?? true,
+      aceita_retirada: parsed.aceita_retirada ?? true,
+      taxa_entrega_centavos: parsed.taxa_entrega_centavos ?? 0,
+      pedido_minimo_centavos: parsed.pedido_minimo_centavos ?? 0,
+      tempo_preparo_min: parsed.tempo_preparo_min ?? null,
+      mp_public_key: parsed.mp_public_key || null,
+      mp_taxa_percentual: parsed.mp_taxa_percentual ?? null,
+      mp_ativo: false,
+    });
+    if (bizError) throw new Error(`Falha ao enviar cadastro: ${bizError.message}`);
     const { data, error } = await this.client()
       .from('registrations')
       .insert({
@@ -1078,40 +1114,12 @@ export class SupabaseRepository implements DirectoryRepository {
       })
       .select()
       .single();
-    if (error) throw new Error(`Falha ao enviar cadastro: ${error.message}`);
-    // Cria o comércio pendente vinculado (o RLS exige owner_id = auth.uid()
-    // e status='pendente' — o cadastro do comerciante nasce pendente).
-    const { error: bizError } = await this.client().from('businesses').insert({
-      id: businessId,
-      owner_id: ownerId,
-      nome: parsed.nome,
-      categoria_id: categoriaId,
-      descricao: parsed.descricao || null,
-      endereco: parsed.endereco || null,
-      bairro: parsed.bairro || null,
-      cep: '39387-000',
-      telefone: parsed.telefone ? formatPhoneE164(parsed.telefone) : null,
-      whatsapp: parsed.whatsapp ? formatPhoneE164(parsed.whatsapp) : null,
-      pix_chave: parsed.pix_chave || null,
-      pix_tipo: parsed.pix_tipo || null,
-      horario_original: parsed.horario_texto || null,
-      foto_url: parsed.foto_url || null,
-      verificado: false,
-      status: 'pendente',
-      plano_status: 'trial',
-      fonte: 'cadastro do comerciante',
-      observacao: `Cadastro via app (registro ${id}).`,
-      cnpj: parsed.cnpj || null,
-      aceita_entrega: parsed.aceita_entrega ?? true,
-      aceita_retirada: parsed.aceita_retirada ?? true,
-      taxa_entrega_centavos: parsed.taxa_entrega_centavos ?? 0,
-      pedido_minimo_centavos: parsed.pedido_minimo_centavos ?? 0,
-      tempo_preparo_min: parsed.tempo_preparo_min ?? null,
-      mp_public_key: parsed.mp_public_key || null,
-      mp_taxa_percentual: parsed.mp_taxa_percentual ?? null,
-      mp_ativo: false,
-    });
-    if (bizError) throw new Error(`Cadastro criado, mas o comércio não entrou: ${bizError.message}`);
+    if (error) {
+      // O comércio já foi criado — remove para não deixar um comércio
+      // órfão pendente sem registro vinculado.
+      await this.client().from('businesses').delete().eq('id', businessId);
+      throw new Error(`Falha ao enviar cadastro: ${error.message}`);
+    }
     const row = data as Record<string, unknown>;
     return {
       id: row.id as string,

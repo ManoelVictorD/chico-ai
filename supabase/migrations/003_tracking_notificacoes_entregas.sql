@@ -532,8 +532,12 @@ declare
   v_delivery_status text;
   v_delivery_tipo text;
 begin
+  -- DETERMINÍSTICO (corrigido de fato na 011): sem ORDER BY, com mais de
+  -- um cadastro aprovado o Postgres devolvia um qualquer.
   select id into v_courier_id from public.couriers
-  where user_id = auth.uid() and status = 'aprovado' and disponivel = true;
+  where user_id = auth.uid() and status = 'aprovado' and disponivel = true
+  order by criado_em desc
+  limit 1;
   if v_courier_id is null then
     raise exception 'Você não é um entregador aprovado e disponível.';
   end if;
