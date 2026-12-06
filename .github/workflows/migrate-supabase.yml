@@ -163,23 +163,37 @@ jobs:
           export PGSSLMODE=require
           PSQL="psql -v ON_ERROR_STOP=1 -h aws-0-sa-east-1.pooler.supabase.com -p 5432 -U postgres.cwxqpvwrzsqqgekzwkwl -d postgres"
           # Se veio o e-mail (e não o UUID), buscar o UUID por e-mail.
+          # (Não usar :'var' do psql — a substituição de variável do psql
+          # falhou no runner (o SQL chegava literal, "syntax error at or
+          # near ':'"); o e-mail/UUID é interpolado pelo shell, com escape
+          # de aspas simples — o e-mail é validado pelo formato antes.)
           if [ -z "$ADMIN_UUID" ] && [ -n "$ADMIN_EMAIL" ]; then
-            ADMIN_UUID=$($PSQL -v email="$ADMIN_EMAIL" -t -A -c "SELECT id FROM auth.users WHERE email = :'email';")
+            case "$ADMIN_EMAIL" in
+              *@*.*) ;;
+              *) echo "ERRO: e-mail inválido: $ADMIN_EMAIL."; exit 1 ;;
+            esac
+            EMAIL_SQL=$(printf '%s' "$ADMIN_EMAIL" | sed "s/'/''/g")
+            ADMIN_UUID=$($PSQL -t -A -c "SELECT id FROM auth.users WHERE email = '$EMAIL_SQL';")
             if [ -z "$ADMIN_UUID" ]; then
               echo "ERRO: nenhum usuário com o e-mail $ADMIN_EMAIL."
               exit 1
             fi
             echo "UUID encontrado para $ADMIN_EMAIL: $ADMIN_UUID"
           fi
+          # Validar o UUID (formato) antes de interpolar no SQL.
+          case "$ADMIN_UUID" in
+            ????????????????????????????????????) ;;
+            *) echo "ERRO: UUID inválido: $ADMIN_UUID."; exit 1 ;;
+          esac
           echo "== Confirmar e-mail do admin =="
-          $PSQL -v uuid="$ADMIN_UUID" -c "UPDATE auth.users SET email_confirmed_at = now() WHERE id = :'uuid' AND email_confirmed_at IS NULL;"
+          $PSQL -c "UPDATE auth.users SET email_confirmed_at = now() WHERE id = '$ADMIN_UUID' AND email_confirmed_at IS NULL;"
           echo "== Promover a admin (bootstrap transacional) =="
-          $PSQL -v uuid="$ADMIN_UUID" <<'SQL'
+          $PSQL <<SQL
           BEGIN;
           ALTER TABLE public.profiles DISABLE TRIGGER profiles_prevent_role_escalation;
-          UPDATE public.profiles SET role = 'admin', updated_at = now() WHERE id = :'uuid';
+          UPDATE public.profiles SET role = 'admin', updated_at = now() WHERE id = '$ADMIN_UUID';
           ALTER TABLE public.profiles ENABLE TRIGGER profiles_prevent_role_escalation;
           COMMIT;
           SQL
           echo "== Conferir papel =="
-          $PSQL -v uuid="$ADMIN_UUID" -c "SELECT id, role FROM public.profiles WHERE id = :'uuid';"
+          $PSQL -c "SELECT id, role FROM public.profiles WHERE id = '$ADMIN_UUID';"
