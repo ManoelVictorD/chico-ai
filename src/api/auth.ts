@@ -180,6 +180,49 @@ export async function resetPassword(email: string): Promise<void> {
   if (error) throw new Error(traduzirErroAuth(error.message));
 }
 
+/**
+ * Login com Google (OAuth 2.0 — provedor habilitado no Supabase Auth).
+ * O usuário autoriza no Google (nenhuma senha é compartilhada com o app) e
+ * o Supabase gerencia os tokens. O perfil é criado pelo mesmo trigger
+ * (handle_new_user) — o login social respeita a mesma arquitetura segura
+ * (RLS, papel 'morador' por padrão, confirmação de e-mail do Google).
+ * O redirect volta para a raiz do app (sem hash) para o Supabase detectar
+ * o código na query string (o app usa hash routing — o código dentro do
+ * hash não seria detectado). Depois do login, o usuário cai na tela inicial.
+ * Se o provedor Google ainda não estiver habilitado no painel, o Supabase
+ * devolve erro e a mensagem explica (o e-mail/senha continua funcionando).
+ */
+export async function signInWithGoogle(): Promise<void> {
+  const client = getSupabase();
+  if (!client) throw new Error('Supabase não configurado.');
+  const { error } = await client.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: `${window.location.origin}/chico-ai/`,
+    },
+  });
+  if (error) throw new Error(traduzirErroAuth(error.message));
+  // O navegador é redirecionado para o Google — não há retorno aqui.
+}
+
+/**
+ * Login por link de e-mail (sem senha — "magic link").
+ * O usuário recebe um link por e-mail e entra com um toque. É uma
+ * alternativa facilitada ao e-mail/senha (nada para lembrar). O perfil é
+ * criado pelo mesmo trigger; o nome pode ser completado na tela da conta.
+ */
+export async function signInWithEmailLink(email: string): Promise<void> {
+  const client = getSupabase();
+  if (!client) throw new Error('Supabase não configurado.');
+  const { error } = await client.auth.signInWithOtp({
+    email: email.trim().toLowerCase(),
+    options: {
+      emailRedirectTo: `${window.location.origin}/chico-ai/`,
+    },
+  });
+  if (error) throw new Error(traduzirErroAuth(error.message));
+}
+
 function validatePassword(password: string): void {
   if (password.length < 8) {
     throw new Error('A senha precisa de no mínimo 8 caracteres.');
@@ -196,6 +239,8 @@ function traduzirErroAuth(message: string): string {
   if (m.includes('user already registered')) return 'Já existe uma conta com este e-mail.';
   if (m.includes('email not confirmed')) return 'Confirme seu e-mail antes de entrar (olhe a caixa de entrada).';
   if (m.includes('too many requests')) return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+  if (m.includes('provider is not enabled') || m.includes('unsupported provider')) return 'O login com Google ainda não está ativado. Entre com e-mail e senha.';
+  if (m.includes('otp') && m.includes('expired')) return 'O link expirou. Peça um novo link por e-mail.';
   if (m.includes('password')) return 'Senha inválida.';
   return 'Não foi possível concluir. Tente novamente.';
 }
