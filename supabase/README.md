@@ -72,7 +72,12 @@ No SQL Editor do projeto, rode **nesta ordem**:
     `claim_delivery` determinístico: sem ORDER BY, com mais de um
     cadastro de entregador aprovado o aceite ia para o entregador
     errado (e o GPS recusava a posição depois); agora vale o cadastro
-    mais recente (`order by criado_em desc limit 1`).
+    mais recente (`order by criado_em desc limit 1` — ver item 12: a
+    coluna certa é `created_at`).
+12. `supabase/migrations/012_claim_delivery_created_at.sql` —
+    correção da 011: `couriers` usa `created_at`, não `criado_em` — a
+    011 quebrou todo aceite do pool (400). Agora `order by created_at
+    desc, id desc limit 1`.
 
 Não há seed de comércios: o app nasce vazio e os comércios entram por
 cadastro do próprio comerciante, aprovado pelo admin.

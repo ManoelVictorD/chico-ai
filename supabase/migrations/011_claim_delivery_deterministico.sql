@@ -35,9 +35,11 @@ begin
   -- disponível, vale o mais recente (o perfil atual do motoboy). Sem
   -- ORDER BY, o Postgres devolvia um qualquer — e a entrega ia para o
   -- entregador errado (o GPS depois recusava a posição).
+  -- A coluna é created_at (não criado_em — a 003 usa created_at em
+  -- couriers); corrigido de fato na 012.
   select id into v_courier_id from public.couriers
   where user_id = auth.uid() and status = 'aprovado' and disponivel = true
-  order by criado_em desc
+  order by created_at desc, id desc
   limit 1;
   if v_courier_id is null then
     raise exception 'Você não é um entregador aprovado e disponível.';
