@@ -32,7 +32,18 @@ erDiagram
     orders ||--o{ notifications : "sobre"
     couriers ||--o{ deliveries : "entrega"
     app_config ||--o{ orders : "regras (comissão)"
+    businesses ||--o{ appointments : "agenda"
+    businesses ||--o{ subscription_events : "cobrança"
+    profiles ||--o{ appointments : "agenda (cliente)"
+    profiles ||--o{ support_tickets : "abre"
+    products ||--o{ appointments : "é o serviço"
 ```
+
+> O app é a plataforma de TODOS os comércios da cidade (não só alimentação):
+> 20 categorias gerais e extensíveis (alimentação, barbearia, mercado,
+> farmácia, serviços, varejo...). O catálogo tem PRODUTOS (físicos, com
+> entrega) e SERVIÇOS (com duração e agendamento). A monetização é a
+> assinatura mensal de R$ 29 (cobrança automática, Mercado Pago Assinaturas).
 
 ## Tabelas
 
@@ -47,9 +58,11 @@ erDiagram
 
 | Tabela | Papel | RLS (resumo) |
 |---|---|---|
-| `categories` | 10 categorias base (a 002 insere). Sem elas o cadastro não funciona. | Leitura pública; escrita só admin. |
-| `businesses` | Comércio: dados, categoria, Pix, horários, entrega/retirada, taxa, pedido mínimo, Mercado Pago (chave pública + taxa + ativo + UUID do segredo no Vault), plano/assinatura (`plano_status`, `plano_ate`), cidade. Nasce `pendente`. | Público lê só `ativo`; dono lê os seus; admin tudo. Ninguém ativa o próprio comércio. |
-| `products` | Catálogo do comércio (nome, preço em centavos, foto, disponível). | Público lê os de comércios ativos; escrita só dono/admin. |
+| `categories` | 20 categorias gerais e extensíveis (a 002 insere 10; a 004, mais 10). Sem elas o cadastro não funciona. Novas entram por INSERT (admin). | Leitura pública; escrita só admin. |
+| `businesses` | Comércio: dados, categoria, Pix, horários, entrega/retirada, taxa, pedido mínimo, Mercado Pago (chave pública + taxa + ativo + UUID do segredo no Vault), plano/assinatura (`plano_status`, `plano_ate`, `mp_preapproval_id`, `assinatura_ultimo_pagamento`, `assinatura_proxima_cobranca`), cidade. Nasce `pendente`. | Público lê só `ativo`; dono lê os seus; admin tudo. Ninguém ativa o próprio comércio. |
+| `products` | Catálogo do comércio: PRODUTO (`tipo='produto'`) ou SERVIÇO (`tipo='servico'`) — nome, categoria (agrupamento), descrição, preço em centavos, foto, disponível; o serviço tem `duracao_min` e `consumo` (`no_local`/`a_domicilio`/`ambos`). | Público lê os de comércios ativos; escrita só dono/admin. |
+| `appointments` | Agendamento de serviço: comércio, cliente, serviço, data/hora, status (`agendado`→`confirmado`→`concluido`/`cancelado`/`falta`), pedido (quando pago no app). | Cliente, comerciante, admin. Só serviço pode ser agendado (trigger). |
+| `subscription_events` | Trilha da cobrança (append-only): cada evento da assinatura (criada, pagamento aprovado/recusado, cancelada). | Comerciante (a sua) e admin. Escrita só pelo webhook. |
 | `offers` | Ofertas com validade. | Igual a produtos (+ só válidas para o público). |
 | `events` | Eventos da cidade. | Leitura pública; escrita só admin. |
 | `registrations` | Cadastro de comerciante (pendente → aprovado/rejeitado). | O próprio ou admin; status só admin. |
@@ -73,9 +86,11 @@ erDiagram
 | Tabela | Papel | RLS (resumo) |
 |---|---|---|
 | `notifications` | In-app: destinatário, tipo, título, mensagem, pedido/comércio, `lida`, timestamp. Criada pelo trigger de status. Só `lida` pode mudar (trigger trava o resto). | Só as próprias (ou admin). Escrita só pelo trigger. |
-| `app_config` | Config do app (`monetizacao`: tipo, valor, comissão, Pix do admin). Nasce `a_definir` (sem cobrança). | Leitura pública; escrita só admin. |
+| `app_config` | Config do app (`monetizacao`: tipo `assinatura_mensal`, `valor_mensal_centavos` 2900 = R$ 29, `mp_preapproval_plan_id` do plano do MP). | Leitura pública; escrita só admin. |
 | `favorites` | Favoritos do usuário. | Só os próprios. |
 | `audit_log` | Trilha append-only (ator, ação, tabela, linha, colunas alteradas — nunca valores). | Só admin lê. Escrita só pelo trigger. |
+| `help_articles` | Central de ajuda / FAQ (título, conteúdo, categoria, ordem, ativo). 5 artigos iniciais (como pedir, como pagar, entrega/retirada, cadastrar comércio, assinatura). | Leitura pública (ativos); escrita só admin. |
+| `support_tickets` | Canal de suporte: assunto, mensagem, canal (`app`/`whatsapp`/`email`), status (`aberto`→`em_atendimento`→`resolvido`/`fechado`), `atendido_por` (`humano` hoje; `agente_ia` no futuro) e `agente_id` (o agente que atendeu, quando houver um time de agentes). | O usuário (os seus) e o admin. Resposta só admin. |
 
 ### Storage
 
@@ -98,7 +113,17 @@ erDiagram
 | `sync_delivery_to_order()` | Entrega `a_caminho`/`entregue` → pedido acompanha. | Trigger em `deliveries`. |
 | `validate_delivery_transition()` / `validate_delivery_creation()` | Máquina de estados da entrega + vínculo entregador↔comércio. | Triggers em `deliveries`. |
 | `claim_delivery(id)` | Motoboy do pool aceita a entrega (atômico — trava a linha). | `SECURITY DEFINER`; checa aprovado + disponível. |
+| `validate_appointment()` / `validate_appointment_transition()` | O agendamento só vale para um SERVIÇO do comércio e com horário futuro; máquina de estados do agendamento. | Triggers em `appointments`. |
 | `prevent_notification_tamper()` | Só `lida` pode mudar numa notificação. | Trigger em `notifications`. |
+
+## Edge Functions (supabase/functions/)
+
+| Função | O que faz | Segurança |
+|---|---|---|
+| `create-mp-preference` | Checkout do cartão online: cria a preferência do MP com o total DO BANCO; idempotente; retry com backoff; CORS restrito ao app. | Dono do pedido; token do comerciante no Vault (service_role). |
+| `mp-webhook` | Confirma o pagamento do pedido (HMAC-SHA256 por comerciante); idempotente; falha transitória → 500 (o MP reenvia); retry com backoff. | Assinatura HMAC por comerciante (Vault). |
+| `create-mp-subscription` | Cria a assinatura mensal (plano R$ 29/mês, criado uma vez e reutilizado; preapproval `pending` → init_point para o comerciante autorizar). | Dono do comércio/admin; token da Armadaine em segredo (MP_ACCESS_TOKEN). |
+| `mp-subscription-webhook` | Recebe autorização/pagamentos da assinatura e atualiza plano_status/plano_ate (ativo/inadimplente/cancelado); registra em subscription_events; falha transitória → 500. | Assinatura HMAC com o segredo da Armadaine (MP_WEBHOOK_SECRET). |
 
 ## Fluxos (a amarração)
 
@@ -135,19 +160,53 @@ Cartão online: place_order (cartao_online) → Edge Function create-mp-preferen
 Nenhum dado de cartão toca o nosso banco — só o PSP (Mercado Pago).
 ```
 
-### Monetização (futura — NÃO implementada; schema pronto)
+### Serviço (agendamento)
 ```
-plano_status: trial → ativo (assinatura ativa) / inadimplente (pagamento falhou)
-  / cancelado / isento. plano_ate: vencimento.
-place_order bloqueia automaticamente quando inadimplente/cancelado.
-Quando o Manoel decidir (assinatura automática via MP Assinaturas / Pix
-Automático, ou comissão), a cobrança será ligada sem mudar o schema.
+cliente agenda um SERVIÇO (ex.: corte de cabelo) → appointments
+  (serviço + data/hora; o trigger valida que é um serviço do comércio e que
+  o horário é futuro) → comerciante confirma → 'confirmado' → o cliente
+  comparece (no local) ou recebe (a domicílio) → 'concluido' (ou 'falta').
+  Se pago no app, o agendamento vincula o pedido (order_id).
+```
+
+### Assinatura do comerciante (monetização — R$ 29/mês, automática)
+```
+comerciante clica em "Assinar" → create-mp-subscription (cria o plano R$ 29/mês
+  uma vez, reutiliza; cria o preapproval 'pending' → init_point)
+  → comerciante autoriza no Mercado Pago (cartão ou Pix Automático)
+  → mp-subscription-webhook recebe a autorização → plano_status='ativo',
+  plano_ate = +30 dias
+  → todo mês o Mercado Pago cobra sozinho → webhook recebe o pagamento:
+    aprovado → renova (+30 dias); recusado → plano_status='inadimplente'
+    (o place_order bloqueia os pedidos automaticamente até regularizar)
+  → cancelamento → plano_status='cancelado'.
+  Cada evento fica em subscription_events (trilha de auditoria).
+```
+
+### Ajuda e suporte
+```
+dúvida → help_articles (FAQ pública, leitura livre)
+problema → support_tickets (o usuário abre; o Manoel responde).
+  O ticket tem atendido_por ('humano' / 'agente_ia') e agente_id — o caminho
+  está aberto para um time de agentes de IA no futuro (não construído agora).
+```
+
+### Monetização (assinatura mensal — R$ 29, cobrança automática)
+```
+plano_status: trial (30 dias grátis no início) → ativo (assinatura ativa)
+  / inadimplente (pagamento falhou — pedidos bloqueados automaticamente)
+  / cancelado / isento. plano_ate: vencimento (renovado a cada pagamento).
+mp_preapproval_id: a assinatura no Mercado Pago. Valor: R$ 29/mês no
+app_config (monetizacao.valor_mensal_centavos = 2900). A cobrança é do
+Mercado Pago Assinaturas (preapproval_plan + preapproval); o Pix Automático
+é a alternativa avaliada (o MP Assinaturas já cobre cartão e Pix Automático
+na autorização — é o caminho implementado).
 ```
 
 ## Realtime (publicação `supabase_realtime`)
-`orders`, `order_status_history`, `notifications`, `deliveries` — com
+`orders`, `order_status_history`, `notifications`, `deliveries`, `appointments`, `support_tickets` — com
 `REPLICA IDENTITY FULL` (o Realtime avalia o RLS em UPDATE/DELETE).
-O app assina e vê cada mudança na hora (tracking + notificações in-app).
+O app assina e vê cada mudança na hora (tracking + notificações in-app + agendamentos + tickets).
 
 ## Migrations
 | Arquivo | Conteúdo |
@@ -155,6 +214,7 @@ O app assina e vê cada mudança na hora (tracking + notificações in-app).
 | `001_init.sql` | Tabelas base, RLS, funções, triggers, bucket `fotos`. |
 | `002_perfil_mercadopago.sql` | Perfil (telefone/endereço), entrega + Mercado Pago, `place_order` v2, 10 categorias. |
 | `003_tracking_notificacoes_entregas.sql` | Idempotência, histórico, notificações, entregadores/entregas (híbrido), cidade, assinatura, Realtime. |
+| `004_assinatura_servicos_suporte.sql` | GRANTs (correção crítica), produtos/serviços, agendamentos, assinatura (R$ 29), ajuda/suporte, +10 categorias. |
 
 Aplicação: workflow manual `.github/workflows/migrate-supabase.yml`
 (`Actions → Migrar Supabase → Run workflow`) ou SQL Editor do painel.
