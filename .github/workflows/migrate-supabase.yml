@@ -6,6 +6,14 @@
 # (o runner do GitHub tem internet livre e aplica as migrations com psql).
 # Só roda por disparo manual (workflow_dispatch) — nunca automático.
 #
+# CONEXÃO: usa o POOLER do Supabase (aws-0-sa-east-1.pooler.supabase.com,
+# porta 5432 = session mode, usuário postgres.<ref>) — e NÃO o host direto
+# db.<ref>.supabase.co, porque o host direto é SOMENTE IPv6 (sem registro A)
+# e o runner não tem rota IPv6 ("Network is unreachable"). O pooler tem IPv4
+# (ELB) e o session mode se comporta como uma conexão direta (transações
+# explícitas, triggers e DDL funcionam normalmente). A senha é a mesma
+# (SUPABASE_DB_PASSWORD).
+#
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
 #   - Sem entrada: aplica as migrations 001 + 002 e verifica (RLS, políticas,
 #     categorias, funções, bucket). Seguro re-rodar: as migrations são
@@ -50,22 +58,13 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      # O host db.<ref>.supabase.co resolve também para IPv6, e o runner não
-      # tem rota IPv6 ("Network is unreachable"). Força IPv4 via PGHOSTADDR
-      # (o libpq usa o IP para o TCP e mantém o hostname para o SSL).
-      - name: Resolver IPv4 do banco (o runner não tem IPv6)
-        run: |
-          IPV4=$(python3 -c "import socket; print(socket.getaddrinfo('db.cwxqpvwrzsqqgekzwkwl.supabase.co', 5432, socket.AF_INET, socket.SOCK_STREAM)[0][4][0])")
-          echo "PGHOSTADDR=$IPV4" >> "$GITHUB_ENV"
-          echo "IPv4 do banco: $IPV4"
-
       - name: Aplicar migrations 001 + 002
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           set -euo pipefail
           export PGSSLMODE=require
-          PSQL="psql -v ON_ERROR_STOP=1 -h db.cwxqpvwrzsqqgekzwkwl.supabase.co -p 5432 -U postgres -d postgres"
+          PSQL="psql -v ON_ERROR_STOP=1 -h aws-0-sa-east-1.pooler.supabase.com -p 5432 -U postgres.cwxqpvwrzsqqgekzwkwl -d postgres"
           echo "== 001_init.sql =="
           $PSQL -f supabase/migrations/001_init.sql
           echo "== 002_perfil_mercadopago.sql =="
@@ -78,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           export PGSSLMODE=require
-          PSQL="psql -v ON_ERROR_STOP=1 -h db.cwxqpvwrzsqqgekzwkwl.supabase.co -p 5432 -U postgres -d postgres"
+          PSQL="psql -v ON_ERROR_STOP=1 -h aws-0-sa-east-1.pooler.supabase.com -p 5432 -U postgres.cwxqpvwrzsqqgekzwkwl -d postgres"
           echo "== RLS por tabela (schema public) =="
           $PSQL -c "SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname='public' ORDER BY tablename;"
           echo "== Contagem de políticas por tabela =="
@@ -98,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           export PGSSLMODE=require
-          PSQL="psql -v ON_ERROR_STOP=1 -h db.cwxqpvwrzsqqgekzwkwl.supabase.co -p 5432 -U postgres -d postgres"
+          PSQL="psql -v ON_ERROR_STOP=1 -h aws-0-sa-east-1.pooler.supabase.com -p 5432 -U postgres.cwxqpvwrzsqqgekzwkwl -d postgres"
           echo "== Confirmar e-mail do admin =="
           $PSQL -v uuid="$ADMIN_UUID" -c "UPDATE auth.users SET email_confirmed_at = now() WHERE id = :'uuid' AND email_confirmed_at IS NULL;"
           echo "== Promover a admin (bootstrap transacional) =="
