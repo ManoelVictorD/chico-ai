@@ -258,8 +258,8 @@ jobs:
           # 500 "Database error querying schema". O signup normal cria as
           # duas linhas; o insert direto precisa criar as duas.
           $PSQL <<SQL
-          INSERT INTO auth.identities (id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
-          SELECT gen_random_uuid(), u.id,
+          INSERT INTO auth.identities (provider_id, id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+          SELECT u.id::text, gen_random_uuid(), u.id,
             jsonb_build_object('sub', u.id::text, 'email', u.email),
             'email', now(), now(), now()
           FROM auth.users u WHERE u.email = '$EMAIL_SQL'
