@@ -253,5 +253,17 @@ jobs:
           # instance_id NULL e o login falhava com "Invalid login credentials"
           # mesmo com a senha certa. Preenche o instance_id padrão do Supabase.
           $PSQL -c "UPDATE auth.users SET instance_id = '00000000-0000-0000-0000-000000000000' WHERE email = '$EMAIL_SQL' AND instance_id IS NULL;"
+          # Correção 2 (2026-12-06): o GoTrue também exige a linha em
+          # auth.identities (provider 'email') — sem ela o login falha com
+          # 500 "Database error querying schema". O signup normal cria as
+          # duas linhas; o insert direto precisa criar as duas.
+          $PSQL <<SQL
+          INSERT INTO auth.identities (id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+          SELECT gen_random_uuid(), u.id,
+            jsonb_build_object('sub', u.id::text, 'email', u.email),
+            'email', now(), now(), now()
+          FROM auth.users u WHERE u.email = '$EMAIL_SQL'
+          AND NOT EXISTS (SELECT 1 FROM auth.identities i WHERE i.user_id = u.id AND i.provider = 'email');
+          SQL
           echo "== Conferir usuário de teste =="
           $PSQL -c "SELECT id, email, instance_id IS NOT NULL AS tem_instancia, email_confirmed_at IS NOT NULL AS confirmado FROM auth.users WHERE email = '$EMAIL_SQL';"
