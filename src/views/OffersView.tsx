@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { repo } from '../api/directory';
 import { formatCents } from '../lib/money';
 import type { Business, Offer, Promotion } from '../lib/types';
+import { IconClock, IconTag } from '../components/icons';
 import { BusinessCard, EmptyState, SectionTitle } from '../components/ui';
 
 export function OffersView({
@@ -41,7 +42,7 @@ export function OffersView({
       />
 
       {/* Promoções com preço menor (desconto % ou preço fixo, com início/fim). */}
-      <h3 className="section-title" style={{ marginTop: 16, marginBottom: 8 }}>Promoções com preço menor</h3>
+      <h3 className="subsection-title" style={{ marginTop: 16, marginBottom: 8 }}>Promoções com preço menor</h3>
       {promotionsError ? (
         <p className="form-error">{promotionsError}</p>
       ) : promotions.length === 0 ? (
@@ -53,7 +54,7 @@ export function OffersView({
           {promotions.map(({ promotion, productName, business }) => (
             <div key={promotion.id} className="card offer-card" style={{ marginBottom: 8 }}>
               <strong>{productName}</strong>{' '}
-              <span className="badge badge-open">Promoção</span>
+              <span className="badge badge-promo">Promoção</span>
               <p className="meta" style={{ margin: '4px 0 0' }}>
                 {business.nome}
                 {' · '}
@@ -62,7 +63,10 @@ export function OffersView({
                   : promotion.preco_promocional_centavos !== null
                     ? `por ${formatCents(promotion.preco_promocional_centavos)}`
                     : 'preço promocional'}
-                {' · válido até '}
+              </p>
+              <p className="offer-expiry">
+                <IconClock className="icon" aria-hidden="true" />
+                Válido até{' '}
                 {new Date(promotion.data_fim).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
               </p>
               <button type="button" className="btn btn-outline btn-block" style={{ marginTop: 8 }} onClick={() => onOpenBusiness(business.id)}>
@@ -76,6 +80,7 @@ export function OffersView({
       <div style={{ marginTop: 12 }}>
         {offers.length === 0 ? (
           <EmptyState
+            icon={<IconTag className="icon" />}
             title="Nenhuma oferta ativa agora."
             text="Quando um comércio publicar uma oferta, ela aparece aqui. Comerciante: publique a sua na aba Cadastrar."
           />
@@ -84,7 +89,8 @@ export function OffersView({
             <div key={offer.id} className="card offer-card" style={{ marginBottom: 12 }}>
               <strong style={{ fontSize: '1.15rem' }}>{offer.titulo}</strong>
               {offer.descricao ? <p className="meta" style={{ margin: '4px 0 0' }}>{offer.descricao}</p> : null}
-              <p className="validade">
+              <p className="offer-expiry">
+                <IconClock className="icon" aria-hidden="true" />
                 {business.nome} · válido até{' '}
                 {new Date(`${offer.valida_ate}T12:00:00`).toLocaleDateString('pt-BR')}
               </p>

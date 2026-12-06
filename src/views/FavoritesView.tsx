@@ -1,4 +1,5 @@
 import type { Business } from '../lib/types';
+import { IconHeart } from '../components/icons';
 import { BusinessCard, EmptyState, SectionTitle } from '../components/ui';
 
 export function FavoritesView({
@@ -21,6 +22,7 @@ export function FavoritesView({
       <div style={{ marginTop: 12 }}>
         {favorites.length === 0 ? (
           <EmptyState
+            icon={<IconHeart className="icon" />}
             title="Você ainda não salvou nenhum favorito."
             text="Toque em “Salvar” no comércio que você usa sempre — padaria, farmácia, mercado — e ele aparece aqui."
           />

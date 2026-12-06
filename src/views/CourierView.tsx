@@ -13,7 +13,8 @@ import { repo } from '../api/directory';
 import type { AuthUser } from '../api/auth';
 import { courierSchema } from '../api/validation';
 import { COURIER_STATUS_LABELS, COURIER_VEHICLE_LABELS, type Business, type Courier, type CourierVehicle } from '../lib/types';
-import { EmptyState, SectionTitle } from '../components/ui';
+import { IconClock, IconShield } from '../components/icons';
+import { AvailabilitySwitch, courierBadge, EmptyState, SectionTitle } from '../components/ui';
 
 export function CourierView({
   user,
@@ -160,6 +161,13 @@ function CourierRegistrationForm({
         <span className="hint">CPF, telefone, e-mail ou chave aleatória — é por ela que o comércio te paga.</span>
       </label>
       <input id="c-pix" value={pixChave} onChange={(e) => setPixChave(e.target.value)} placeholder="Ex.: seu CPF ou telefone" autoComplete="off" maxLength={120} />
+      <p className="safety-note">
+        <IconShield className="icon" aria-hidden="true" />
+        <span>
+          Não envie dinheiro ou dados bancários para ninguém. Seu Pix é usado
+          apenas para receber seus repasses.
+        </span>
+      </p>
       <label htmlFor="c-vinculo">
         Vínculo
         <span className="hint">
@@ -177,7 +185,7 @@ function CourierRegistrationForm({
         ))}
       </select>
       <button type="submit" className="btn btn-primary" style={{ marginTop: 20 }} disabled={saving}>
-        {saving ? 'Enviando…' : 'Enviar cadastro para aprovação'}
+        {saving ? 'Enviando…' : 'Cadastrar como motoboy'}
       </button>
       <p className="meta" style={{ marginTop: 12 }}>
         Seu cadastro nasce pendente e precisa da aprovação do administrador — por
@@ -222,7 +230,7 @@ function CourierStatusCard({
     <>
       <SectionTitle title="Quero entregar (motoboy)" sub="Seu cadastro de entregador" />
       {error ? <p className="form-error" style={{ marginTop: 12 }}>{error}</p> : null}
-      <div className="card" style={{ marginTop: 12 }}>
+      <div className="card courier-card" data-status={courier.status} style={{ marginTop: 12 }}>
         <strong>{courier.nome}</strong>
         <p className="meta" style={{ margin: '4px 0 0' }}>
           {courier.veiculo ? COURIER_VEHICLE_LABELS[courier.veiculo] : 'Veículo não informado'}
@@ -235,7 +243,7 @@ function CourierStatusCard({
         </p>
         <p style={{ margin: '10px 0 0' }}>
           Status:{' '}
-          <span className={`badge ${courier.status === 'aprovado' ? 'badge-open' : 'badge-closed'}`}>
+          <span className={`badge ${courierBadge(courier.status)}`}>
             {COURIER_STATUS_LABELS[courier.status]}
           </span>
         </p>
@@ -254,17 +262,12 @@ function CourierStatusCard({
         ) : null}
         {courier.status === 'aprovado' ? (
           <>
-            <div className="check-row" style={{ marginTop: 12 }}>
-              <label htmlFor="c-disp">
-                <input
-                  id="c-disp"
-                  type="checkbox"
-                  checked={courier.disponivel}
-                  disabled={saving}
-                  onChange={() => void handleToggleDisponivel()}
-                />
-                Disponível para aceitar entregas agora
-              </label>
+            <div style={{ marginTop: 12 }}>
+              <AvailabilitySwitch
+                disponivel={courier.disponivel}
+                disabled={saving}
+                onToggle={() => void handleToggleDisponivel()}
+              />
             </div>
             <p className="meta" style={{ margin: '8px 0 0' }}>
               Quando você está disponível, as entregas do pool chegam para você
@@ -279,8 +282,9 @@ function CourierStatusCard({
       {courier.status !== 'aprovado' ? (
         <div style={{ marginTop: 12 }}>
           <EmptyState
-            title="Aguardando aprovação."
-            text="Enquanto isso, nada muda no app para você — quando o admin aprovar, o painel do motoboy aparece aqui."
+            icon={<IconClock className="icon" />}
+            title="Cadastro enviado."
+            text="Aguarde a aprovação do administrador."
           />
         </div>
       ) : null}

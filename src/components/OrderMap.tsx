@@ -15,17 +15,20 @@ import { repo } from '../api/directory';
 // Centro de Francisco Dumont/MG (quando o comércio não tem coordenada).
 const CIDADE: [number, number] = [-17.3167, -44.2333];
 
-// Marcador da moto: círculo azul da bandeira com a moto em branco (SVG
-// inline — nada de imagem externa, que quebra no empacotamento do Vite).
+// Marcador da moto: círculo céu (#0BC6F9, só como gráfico) com anel
+// branco e a moto em azul escuro (SVG inline — nada de imagem externa,
+// que quebra no empacotamento do Vite).
 const MOTO_HTML =
-  '<span style="display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:#007BC1;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35)">' +
-  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<span style="display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:#0BC6F9;border:3px solid #fff;box-shadow:0 2px 8px rgba(18,48,63,.35)">' +
+  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#12303F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/>' +
   '<path d="M5.5 17.5 9 10h5l4.5 7.5"/><path d="M9 10 7 7.5"/><path d="M14 10l2-3.5"/><path d="M9 10l3 7.5"/>' +
   '</svg></span>';
 
+/** Marcador do comércio: pin azul (#007BC1) com centro branco. */
 const COMERCIO_HTML =
-  '<span style="display:block;width:18px;height:18px;border-radius:50%;background:#00913C;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)"></span>';
+  '<span style="display:block;width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#007BC1;border:3px solid #fff;box-shadow:0 2px 8px rgba(18,48,63,.35)">' +
+  '<span style="display:block;width:10px;height:10px;margin:7px auto 0;border-radius:50%;background:#fff"></span></span>';
 
 export function OrderMap({
   deliveryId,
@@ -57,7 +60,7 @@ export function OrderMap({
     }).addTo(map);
     if (businessLat !== null && businessLng !== null) {
       L.marker([businessLat, businessLng], {
-        icon: L.divIcon({ className: '', html: COMERCIO_HTML, iconSize: [18, 18], iconAnchor: [9, 9] }),
+        icon: L.divIcon({ className: '', html: COMERCIO_HTML, iconSize: [30, 30], iconAnchor: [15, 30] }),
       })
         .addTo(map)
         .bindPopup(businessName);
@@ -115,7 +118,7 @@ export function OrderMap({
         ref={divRef}
         role="img"
         aria-label="Mapa com a posição do motoboy durante a entrega"
-        style={{ height: 260, width: '100%', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border)' }}
+        style={{ height: 220, width: '100%', borderRadius: 16, overflow: 'hidden', border: '1px solid var(--color-outline-variant)' }}
       />
       {erro ? (
         <p className="form-error" style={{ margin: '8px 0 0' }}>{erro}</p>
@@ -127,7 +130,7 @@ export function OrderMap({
       ) : (
         <p className="meta" style={{ margin: '8px 0 0' }}>
           A moto no mapa é a posição do motoboy agora — atualiza a cada 10
-          segundos. O ponto verde é o comércio.
+          segundos. O ponto azul é o comércio.
         </p>
       )}
     </div>

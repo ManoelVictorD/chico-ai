@@ -18,7 +18,8 @@ import {
   type DeliveryStatus,
   type Order,
 } from '../lib/types';
-import { EmptyState, SectionTitle } from '../components/ui';
+import { IconMoto } from '../components/icons';
+import { AvailabilitySwitch, courierBadge, deliveryBadge, EmptyState, SectionTitle } from '../components/ui';
 
 const NEXT_DELIVERY_STATUS: Record<DeliveryStatus, DeliveryStatus | null> = {
   aguardando_entregador: null,
@@ -51,6 +52,7 @@ export function CourierPanelView({
   const [busyId, setBusyId] = useState<string | null>(null);
   // Código de 4 dígitos digitado por entrega (retirada / entrega).
   const [codigos, setCodigos] = useState<Record<string, string>>({});
+  const [tab, setTab] = useState<'disponiveis' | 'a_caminho' | 'concluidas'>('disponiveis');
 
   async function refresh() {
     setLoading(true);
@@ -140,7 +142,20 @@ export function CourierPanelView({
   const courierDisponivel = courier.disponivel;
 
   const businessName = (id: string) => businesses.find((b) => b.id === id)?.nome ?? id;
-  const active = mine.filter((d) => ['aceita', 'retirado', 'a_caminho'].includes(d.status));
+  const ativas = mine.filter((d) => ['aceita', 'retirado', 'a_caminho'].includes(d.status));
+  const concluidas = mine.filter((d) => ['entregue', 'cancelado'].includes(d.status));
+  // Ganhos (§8.14): o app não tem modelo de taxa por entrega — não há
+  // valor em R$ a mostrar (o total do pedido é do comércio, não do
+  // motoboy). O cartão azul mostra contagens reais: entregas concluídas
+  // hoje e na semana. Quando existir taxa de entrega por pedido, o
+  // cartão passa a mostrar os ganhos em R$.
+  const hoje = new Date().toDateString();
+  const semanaInicio = new Date();
+  semanaInicio.setDate(semanaInicio.getDate() - 7);
+  const entregues = mine.filter((d) => d.status === 'entregue' && d.entregue_em);
+  const concluidasHoje = entregues.filter((d) => d.entregue_em && new Date(d.entregue_em).toDateString() === hoje).length;
+  const concluidasSemana = entregues.filter((d) => d.entregue_em && new Date(d.entregue_em) >= semanaInicio).length;
+  const listaMinhas = tab === 'a_caminho' ? ativas : concluidas;
 
   async function handleClaim(deliveryId: string) {
     setError(null);
@@ -265,22 +280,32 @@ export function CourierPanelView({
       {error ? <p className="form-error" style={{ marginTop: 12 }}>{error}</p> : null}
       {info ? <p className="form-ok" style={{ marginTop: 12 }}>{info}</p> : null}
 
-      <div className="card" style={{ marginTop: 12 }}>
+      {courier.status === 'aprovado' ? (
+        <div className="earnings-card" style={{ marginTop: 12 }}>
+          <div className="label">Entregas concluídas</div>
+          <div className="num">{concluidasHoje}</div>
+          <p className="sub">
+            {concluidasSemana} na semana · {entregues.length} no total
+          </p>
+        </div>
+      ) : null}
+
+      <div className="card courier-card" data-status={courier.status} style={{ marginTop: 12 }}>
         <strong>{courier.nome}</strong>
         <p className="meta" style={{ margin: '4px 0 0' }}>
           {courier.veiculo ? COURIER_VEHICLE_LABELS[courier.veiculo] : 'Veículo não informado'}
           {courier.placa ? ` · placa ${courier.placa}` : ''}
           {' · '}
-          <span className={`badge ${courier.status === 'aprovado' ? 'badge-open' : 'badge-closed'}`}>
+          <span className={`badge ${courierBadge(courier.status)}`}>
             {COURIER_STATUS_LABELS[courier.status]}
           </span>
         </p>
         {courier.status === 'aprovado' ? (
-          <div className="check-row" style={{ marginTop: 10 }}>
-            <label htmlFor="p-disp">
-              <input id="p-disp" type="checkbox" checked={courier.disponivel} onChange={() => void handleToggleDisponivel()} />
-              Disponível para aceitar entregas agora
-            </label>
+          <div style={{ marginTop: 10 }}>
+            <AvailabilitySwitch
+              disponivel={courier.disponivel}
+              onToggle={() => void handleToggleDisponivel()}
+            />
           </div>
         ) : (
           <p className="meta" style={{ margin: '10px 0 0' }}>
@@ -292,17 +317,30 @@ export function CourierPanelView({
 
       {courier.status === 'aprovado' ? (
         <>
-          <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
-            Entregas do pool esperando um motoboy ({pool.length})
-          </h3>
-          {pool.length === 0 ? (
-            <EmptyState title="Nada esperando agora." text="Quando um comércio solicitar um motoboy do pool, a entrega aparece aqui — e você recebe a notificação (com som)." />
-          ) : (
-            pool.map((d) => (
+          <div className="tabs" style={{ marginTop: 20 }} role="tablist" aria-label="Entregas">
+            <button type="button" className="tab" role="tab" aria-selected={tab === 'disponiveis'} onClick={() => setTab('disponiveis')}>
+              Disponíveis ({pool.length})
+            </button>
+            <button type="button" className="tab" role="tab" aria-selected={tab === 'a_caminho'} onClick={() => setTab('a_caminho')}>
+              A caminho ({ativas.length})
+            </button>
+            <button type="button" className="tab" role="tab" aria-selected={tab === 'concluidas'} onClick={() => setTab('concluidas')}>
+              Concluídas ({concluidas.length})
+            </button>
+          </div>
+          {tab === 'disponiveis' ? (
+            pool.length === 0 ? (
+              <EmptyState
+                icon={<IconMoto className="icon" />}
+                title="Nada esperando agora."
+                text="Quando um comércio solicitar um motoboy do pool, a entrega aparece aqui — e você recebe a notificação (com som)."
+              />
+            ) : (
+              pool.map((d) => (
               <article key={d.id} className="card" aria-label={`Entrega ${d.id}`}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <strong>{businessName(d.business_id)}</strong>
-                  <span className="badge badge-open">{DELIVERY_STATUS_LABELS[d.status]}</span>
+                  <span className={`badge ${deliveryBadge(d.status)}`}>{DELIVERY_STATUS_LABELS[d.status]}</span>
                 </div>
                 <p className="meta" style={{ margin: '6px 0 0' }}>
                   Pedido {d.order_id}
@@ -311,7 +349,7 @@ export function CourierPanelView({
                 </p>
                 <button
                   type="button"
-                  className="btn btn-primary btn-block"
+                  className="btn btn-secondary btn-block"
                   style={{ marginTop: 12 }}
                   disabled={busyId === d.id || !courier.disponivel}
                   onClick={() => void handleClaim(d.id)}
@@ -320,22 +358,26 @@ export function CourierPanelView({
                 </button>
               </article>
             ))
-          )}
-
-          <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
-            Minhas entregas ({mine.length})
-          </h3>
-          {mine.length === 0 ? (
-            <EmptyState title="Nenhuma entrega sua ainda." text="Aceite uma entrega do pool acima — ela aparece aqui para você atualizar o status." />
+          )
+          ) : listaMinhas.length === 0 ? (
+            <EmptyState
+              icon={<IconMoto className="icon" />}
+              title={tab === 'a_caminho' ? 'Nenhuma entrega sua ainda.' : 'Nenhuma entrega concluída ainda.'}
+              text={
+                tab === 'a_caminho'
+                  ? 'Aceite uma entrega do pool acima — ela aparece aqui para você atualizar o status.'
+                  : 'Quando você concluir uma entrega, ela aparece aqui.'
+              }
+            />
           ) : (
-            mine.map((d) => {
+            listaMinhas.map((d) => {
               const next = NEXT_DELIVERY_STATUS[d.status];
               const isActive = ['aceita', 'retirado', 'a_caminho'].includes(d.status);
               return (
                 <article key={d.id} className="card" aria-label={`Entrega ${d.id}`}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <strong>{businessName(d.business_id)}</strong>
-                    <span className={`badge ${d.status === 'cancelado' ? 'badge-closed' : 'badge-open'}`}>
+                    <span className={`badge ${deliveryBadge(d.status)}`}>
                       {DELIVERY_STATUS_LABELS[d.status]}
                     </span>
                   </div>
@@ -358,7 +400,7 @@ export function CourierPanelView({
                     {next ? (
                       <button
                         type="button"
-                        className="btn btn-primary"
+                        className="btn btn-secondary"
                         style={{ flex: 1 }}
                         disabled={busyId === d.id}
                         onClick={() => void handleAdvance(d.id, next)}
@@ -394,7 +436,7 @@ export function CourierPanelView({
                       </label>
                       <button
                         type="button"
-                        className="btn btn-primary btn-block"
+                        className="btn btn-secondary btn-block"
                         style={{ marginTop: 8 }}
                         disabled={busyId === d.id}
                         onClick={() => void handleConfirmPickup(d)}
@@ -419,7 +461,7 @@ export function CourierPanelView({
                       </label>
                       <button
                         type="button"
-                        className="btn btn-primary btn-block"
+                        className="btn btn-secondary btn-block"
                         style={{ marginTop: 8 }}
                         disabled={busyId === d.id}
                         onClick={() => void handleConfirmDelivery(d)}
@@ -441,7 +483,6 @@ export function CourierPanelView({
               );
             })
           )}
-          {active.length > 0 ? null : null}
         </>
       ) : null}
     </>

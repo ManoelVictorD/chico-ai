@@ -153,7 +153,7 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
       ) : null}
 
       <div className="card" style={{ marginTop: 12 }}>
-        <h3 className="section-title" style={{ marginBottom: 8 }}>Monetização</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>Monetização</h3>
         <p className="meta" style={{ margin: 0 }}>
           Modelo atual: <strong>{MONETIZACAO.tipo === 'a_definir' ? 'a definir (sem cobrança por enquanto)' : MONETIZACAO.tipo}</strong>
           {MONETIZACAO.tipo === 'assinatura_mensal' && MONETIZACAO.valor_mensal_centavos
@@ -169,7 +169,7 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
         </p>
       </div>
 
-      <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+      <h3 className="subsection-title" style={{ marginTop: 20, marginBottom: 8 }}>
         Cadastros aguardando aprovação ({pending.length})
       </h3>
       {loading ? (
@@ -182,7 +182,7 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
         pending.map((b) => {
           const reg = regByBusiness.get(b.id);
           return (
-            <article key={b.id} className="card" aria-label={`Cadastro de ${b.nome}`}>
+            <article key={b.id} className="card card-accent-gold" aria-label={`Cadastro de ${b.nome}`}>
               <strong>{b.nome}</strong>
               <p className="meta" style={{ margin: '4px 0 0' }}>
                 {b.categoria_id}
@@ -200,10 +200,10 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
                 Fonte: {b.fonte ?? 'cadastro do comerciante'}
               </p>
               <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => void handleApprove(b.id)}>
+                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => void handleApprove(b.id)}>
                   Aprovar e publicar
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={() => onOpenBusiness(b.id)}>
+                <button type="button" className="btn btn-text" onClick={() => onOpenBusiness(b.id)}>
                   Ver cadastro
                 </button>
                 {rejectFor === b.id ? (
@@ -221,7 +221,7 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
                       <button type="button" className="btn btn-danger" style={{ flex: 1 }} onClick={() => void handleReject(b.id)}>
                         Confirmar rejeição
                       </button>
-                      <button type="button" className="btn btn-ghost" onClick={() => { setRejectFor(null); setRejectReason(''); }}>
+                      <button type="button" className="btn btn-text" onClick={() => { setRejectFor(null); setRejectReason(''); }}>
                         Cancelar
                       </button>
                     </div>
@@ -237,7 +237,7 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
         })
       )}
 
-      <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+      <h3 className="subsection-title" style={{ marginTop: 20, marginBottom: 8 }}>
         Motoboys aguardando aprovação ({pendingCouriers.length})
       </h3>
       {loading ? (
@@ -272,7 +272,7 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
         ))
       )}
 
-      <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+      <h3 className="subsection-title" style={{ marginTop: 20, marginBottom: 8 }}>
         Motoboys do pool aprovados — vincular a um comércio ({approvedPoolCouriers.length})
       </h3>
       <p className="meta" style={{ margin: '0 0 12px' }}>
@@ -288,7 +288,7 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
             <div key={c.id} className="card product-row">
               <div className="product-info">
                 <strong>{c.nome}</strong>
-                <span className="product-price">
+                <span className="meta">
                   {c.veiculo ? COURIER_VEHICLE_LABELS[c.veiculo] : ''}
                   {c.disponivel ? ' · disponível' : ' · indisponível'}
                 </span>
@@ -316,13 +316,13 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
             <div key={c.id} className="card product-row">
               <div className="product-info">
                 <strong>{c.nome}</strong>
-                <span className="product-price">
+                <span className="meta">
                   Entregador próprio — {businessName(c.business_id)}
                   {' · '}
                   {COURIER_STATUS_LABELS[c.status]}
                 </span>
               </div>
-              <button type="button" className="btn btn-ghost" onClick={() => void handleLinkCourier(c.id)}>
+              <button type="button" className="btn btn-text" onClick={() => void handleLinkCourier(c.id)}>
                 Voltar ao pool
               </button>
             </div>
@@ -413,7 +413,7 @@ function MfaSection() {
 
   return (
     <>
-      <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+      <h3 className="subsection-title" style={{ marginTop: 20, marginBottom: 8 }}>
         Verificação em duas etapas (admin)
       </h3>
       {error ? <p className="form-error">{error}</p> : null}
@@ -423,7 +423,7 @@ function MfaSection() {
           <p className="meta" style={{ margin: 0 }}>Carregando…</p>
         </div>
       ) : !temVerificado && !inscricao ? (
-        <div className="card" style={{ borderColor: '#FFB020' }}>
+        <div className="notice notice-attention">
           <p style={{ margin: 0 }}>
             <strong>Sua conta de admin ainda não tem verificação em duas etapas.</strong>
           </p>
@@ -441,7 +441,7 @@ function MfaSection() {
 
       {inscricao ? (
         <div className="card" style={{ marginTop: 12 }}>
-          <h4 className="section-title" style={{ marginBottom: 8 }}>Escaneie o QR no app autenticador</h4>
+          <h4 className="subsection-title" style={{ marginBottom: 8 }}>Escaneie o QR no app autenticador</h4>
           <img src={inscricao.qrDataUrl} alt="QR para o app autenticador" width={220} height={220} />
           <p className="meta" style={{ margin: '10px 0 0' }}>
             Sem câmera? Digite o segredo à mão no app autenticador:
@@ -464,7 +464,7 @@ function MfaSection() {
               <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={ocupado}>
                 {ocupado ? 'Confirmando…' : 'Confirmar ativação'}
               </button>
-              <button type="button" className="btn btn-ghost" onClick={() => setInscricao(null)}>
+              <button type="button" className="btn btn-text" onClick={() => setInscricao(null)}>
                 Cancelar
               </button>
             </div>

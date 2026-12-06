@@ -4,7 +4,7 @@ import { adminWaLink } from '../lib/config';
 import { formatPhone, mapsLink } from '../lib/contacts';
 import { formatCents } from '../lib/money';
 import { categoryById, type Business, type Offer, type PrecoVigente, type Product, type Promotion } from '../lib/types';
-import { IconCart, IconHeart, IconMinus, IconPlus, IconShare } from '../components/icons';
+import { CategoryIcon, IconCart, IconClock, IconHeart, IconMinus, IconPlus, IconShare, IconTag } from '../components/icons';
 import { ContactButtons, HoursBlock, OpenBadge } from '../components/ui';
 
 export function BusinessView({
@@ -28,6 +28,7 @@ export function BusinessView({
   onSetQty: (product: Product, qty: number) => void;
 }) {
   const [shared, setShared] = useState(false);
+  const [tab, setTab] = useState<'cardapio' | 'info'>('cardapio');
   const [products, setProducts] = useState<Product[] | null>(null);
   const [productsError, setProductsError] = useState<string | null>(null);
   // Preço vigente de cada produto (o servidor é a autoridade: se há
@@ -85,6 +86,13 @@ export function BusinessView({
     return { atual: p.preco_centavos, original: null };
   }
 
+  // Itens no carrinho DESTE comércio (para a barra fixa "Ver carrinho").
+  const totalQty = Object.values(cartQtyByProduct).reduce((a, b) => a + b, 0);
+  const totalValor = (products ?? []).reduce((acc, p) => {
+    const qty = cartQtyByProduct[p.id] ?? 0;
+    return qty > 0 ? acc + qty * precoExibido(p).atual : acc;
+  }, 0);
+
   async function handleShare() {
     const url = `${window.location.origin}${window.location.pathname}#/negocio/${business.id}`;
     const text = `${business.nome} — ${category?.nome ?? ''} em Francisco Dumont (Chico Aí)`;
@@ -116,15 +124,25 @@ export function BusinessView({
         ← Voltar
       </button>
 
-      <div className="detail-hero">
-        <h2>{business.nome}</h2>
-        <p className="meta">
-          {category?.nome ?? business.categoria_id}
-          {business.bairro ? ` · ${business.bairro}` : ''}
-        </p>
-        <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <OpenBadge business={business} />
-          {business.verificado ? <span className="badge badge-verified">Verificado</span> : null}
+      <div className="biz-hero">
+        {business.foto_url ? (
+          <img className="biz-cover-img" src={business.foto_url} alt="" />
+        ) : (
+          <div className="biz-cover-band" aria-hidden="true">
+            <CategoryIcon name={category?.icone ?? 'pin'} className="icon" />
+          </div>
+        )}
+        <div className="biz-hero-body">
+          <h2>{business.nome}</h2>
+          <p className="meta">
+            {category?.nome ?? business.categoria_id}
+            {business.bairro ? ` · ${business.bairro}` : ''}
+            {business.tempo_preparo_min ? ` · preparo ~${business.tempo_preparo_min} min` : ''}
+          </p>
+          <div className="row">
+            <OpenBadge business={business} />
+            {business.verificado ? <span className="badge badge-new">Verificado</span> : null}
+          </div>
         </div>
       </div>
 
@@ -140,7 +158,7 @@ export function BusinessView({
         <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
           <button
             type="button"
-            className="btn btn-ghost"
+            className="btn btn-text"
             style={{ flex: 1 }}
             aria-pressed={favorite}
             onClick={handleToggleFavorite}
@@ -150,9 +168,22 @@ export function BusinessView({
         </div>
       </div>
 
+      {/* Abas (§9.3): Cardápio = catálogo + promoções + ofertas;
+          Informações = dados do comércio + "Sobre este cadastro". */}
+      <div className="tabs" role="tablist" aria-label="Seções do comércio" style={{ marginTop: 16 }}>
+        <button type="button" className="tab" role="tab" aria-selected={tab === 'cardapio'} onClick={() => setTab('cardapio')}>
+          Cardápio
+        </button>
+        <button type="button" className="tab" role="tab" aria-selected={tab === 'info'} onClick={() => setTab('info')}>
+          Informações
+        </button>
+      </div>
+
+      {tab === 'cardapio' ? (
+        <>
       {/* Catálogo do marketplace — produtos com preço e pedido no app. */}
       <section aria-label="Catálogo">
-        <h3 className="section-title" style={{ marginBottom: 4 }}>
+        <h3 className="subsection-title" style={{ marginBottom: 4 }}>
           Cardápio &amp; produtos
         </h3>
         <p className="section-sub" style={{ marginBottom: 12 }}>
@@ -177,14 +208,21 @@ export function BusinessView({
             const preco = precoExibido(p);
             return (
               <div key={p.id} className="card product-row">
+                {p.foto_url ? (
+                  <img className="offer-thumb" src={p.foto_url} alt="" loading="lazy" />
+                ) : (
+                  <span className="offer-thumb" aria-hidden="true">
+                    <IconTag className="icon" />
+                  </span>
+                )}
                 <div className="product-info">
                   <strong>{p.nome}</strong>
                   {p.descricao ? <p className="meta">{p.descricao}</p> : null}
                   {preco.original !== null ? (
                     <span className="product-price">
-                      <s style={{ color: 'var(--muted)', marginRight: 8 }}>{formatCents(preco.original)}</s>
+                      <s style={{ color: 'var(--color-on-surface-variant)', marginRight: 8 }}>{formatCents(preco.original)}</s>
                       {formatCents(preco.atual)}{' '}
-                      <span className="badge badge-open">Promoção</span>
+                      <span className="badge badge-promo">Promoção</span>
                     </span>
                   ) : (
                     <span className="product-price">{formatCents(preco.atual)}</span>
@@ -229,7 +267,7 @@ export function BusinessView({
       {/* Promoções ativas do comércio (desconto % ou preço fixo). */}
       {promocoes.length > 0 ? (
         <section aria-label="Promoções" style={{ marginTop: 16 }}>
-          <h3 className="section-title" style={{ marginBottom: 4 }}>Promoções</h3>
+          <h3 className="subsection-title" style={{ marginBottom: 4 }}>Promoções</h3>
           <p className="section-sub" style={{ marginBottom: 12 }}>
             Preços com desconto por tempo limitado — o preço riscado é o normal.
           </p>
@@ -247,12 +285,13 @@ export function BusinessView({
                 <strong>{productName}</strong>
                 {promo !== null && original !== null ? (
                   <p style={{ margin: '4px 0 0' }}>
-                    <s style={{ color: 'var(--muted)', marginRight: 8 }}>{formatCents(original)}</s>
+                    <s style={{ color: 'var(--color-on-surface-variant)', marginRight: 8 }}>{formatCents(original)}</s>
                     <strong>{formatCents(promo)}</strong>{' '}
-                    <span className="badge badge-open">Promoção</span>
+                    <span className="badge badge-promo">Promoção</span>
                   </p>
                 ) : null}
-                <p className="validade" style={{ marginTop: 4 }}>
+                <p className="offer-expiry">
+                  <IconClock className="icon" aria-hidden="true" />
                   Válido até {new Date(promotion.data_fim).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
                   {promotion.limite !== null ? ` · restam ${Math.max(0, promotion.limite - promotion.usados)} de ${promotion.limite} unidades` : ''}
                 </p>
@@ -262,7 +301,31 @@ export function BusinessView({
         </section>
       ) : null}
 
+      {offers.length > 0 ? (
+        <div className="card" style={{ marginTop: 16 }}>
+          <h3 className="subsection-title" style={{ marginBottom: 8 }}>
+            Ofertas deste comércio
+          </h3>
+          {offers.map((o) => (
+            <div key={o.id} className="card offer-card" style={{ marginTop: 8 }}>
+              <strong>{o.titulo}</strong>{' '}
+              <span className="badge badge-promo">Promoção</span>
+              {o.descricao ? <p className="meta" style={{ margin: '4px 0 0' }}>{o.descricao}</p> : null}
+              <p className="offer-expiry">
+                <IconClock className="icon" aria-hidden="true" />
+                Válido até {new Date(`${o.valida_ate}T12:00:00`).toLocaleDateString('pt-BR')}
+              </p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+        </>
+      ) : (
+        <>
       <div className="card">
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>
+          Informações
+        </h3>
         <dl style={{ margin: 0 }}>
           {business.descricao ? (
             <div className="kv">
@@ -323,25 +386,8 @@ export function BusinessView({
         </dl>
       </div>
 
-      {offers.length > 0 ? (
-        <div className="card">
-          <h3 className="section-title" style={{ marginBottom: 8 }}>
-            Ofertas deste comércio
-          </h3>
-          {offers.map((o) => (
-            <div key={o.id} className="card offer-card" style={{ marginTop: 8 }}>
-              <strong>{o.titulo}</strong>
-              {o.descricao ? <p className="meta" style={{ margin: '4px 0 0' }}>{o.descricao}</p> : null}
-              <p className="validade">
-                Válido até {new Date(`${o.valida_ate}T12:00:00`).toLocaleDateString('pt-BR')}
-              </p>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
       <div className="card">
-        <h3 className="section-title" style={{ marginBottom: 8 }}>
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>
           Sobre este cadastro
         </h3>
         <p className="meta" style={{ margin: 0 }}>
@@ -352,7 +398,7 @@ export function BusinessView({
           Informação errada? Toque em “Informação errada?” abaixo — o admin corrige.
         </p>
         <a
-          className="btn btn-ghost"
+          className="btn btn-text"
           style={{ marginTop: 10 }}
           href={adminWaLink(`Olá! No Chico Aí, o cadastro do ${business.nome} tem uma informação errada: `)}
           target="_blank"
@@ -361,6 +407,22 @@ export function BusinessView({
           <IconShare className="icon" /> Informação errada?
         </a>
       </div>
+        </>
+      )}
+
+      {/* Barra fixa do carrinho (§9.3): só com itens deste comércio. */}
+      {totalQty > 0 ? (
+        <>
+          <div className="cart-bar" role="status">
+            <div className="total">
+              <span>{totalQty} {totalQty === 1 ? 'item' : 'itens'} · total</span>
+              <strong>{formatCents(totalValor)}</strong>
+            </div>
+            <a className="btn btn-primary" href="#/carrinho">Ver carrinho</a>
+          </div>
+          <div style={{ height: 64 }} aria-hidden="true" />
+        </>
+      ) : null}
     </>
   );
 }

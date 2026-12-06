@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Business } from '../lib/types';
-import { IconClock } from '../components/icons';
+import { IconCheck, IconClock, IconPin } from '../components/icons';
 import { BusinessCard, EmptyState, SectionTitle } from '../components/ui';
 import { isOpenNow } from '../lib/hours';
 
@@ -40,14 +40,19 @@ export function CategoryView({
         sub={`${list.length} ${list.length === 1 ? 'comércio' : 'comércios'} em Francisco Dumont`}
       />
       <div className="chip-row" style={{ marginTop: 12 }}>
-        <button type="button" className="chip" aria-pressed={onlyOpen} onClick={() => setOnlyOpen((v) => !v)}>
-          <IconClock className="icon" style={{ verticalAlign: '-4px', marginRight: 4 }} />
+        <button type="button" className="chip chip-green" aria-pressed={onlyOpen} onClick={() => setOnlyOpen((v) => !v)}>
+          {onlyOpen ? (
+            <IconCheck className="icon icon-check" aria-hidden="true" />
+          ) : (
+            <IconClock className="icon" aria-hidden="true" />
+          )}
           Só os abertos agora
         </button>
       </div>
       <div style={{ marginTop: 12 }}>
         {list.length === 0 ? (
           <EmptyState
+            icon={<IconPin className="icon" />}
             title="Nada por aqui ainda."
             text="Nenhum comércio desta categoria está aberto agora — ou a categoria ainda não tem cadastro. Volte mais tarde."
           />

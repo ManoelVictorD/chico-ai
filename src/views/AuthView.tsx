@@ -10,6 +10,7 @@ import { getCurrentUser, resetPassword, signIn, signInWithEmailLink, signInWithG
 import { ativarPush, desativarPush, assinaturaPushAtiva, pushSuportado, permissaoPush } from '../lib/push';
 import { profileSchema } from '../api/validation';
 import { SectionTitle } from '../components/ui';
+import { IconGoogle } from '../components/icons';
 import { somAtivo, definirSomAtivo } from '../utils/som-notificacao';
 import { formatLastSeen, listSessions, revokeOtherSessions, type ActiveSession } from '../lib/session';
 
@@ -141,11 +142,11 @@ export function AuthView({
         {mode !== 'reset' ? (
           <>
             <button type="button" className="btn btn-outline" onClick={() => void handleGoogle()} disabled={busy} style={{ marginTop: 4 }}>
-              Continuar com Google
+              <IconGoogle className="icon" aria-hidden="true" /> Continuar com Google
             </button>
-            <p className="meta" style={{ textAlign: 'center', margin: '10px 0 0' }}>
-              ou entre com e-mail e senha
-            </p>
+            <div className="divider" aria-hidden="true">
+              <span>ou</span>
+            </div>
           </>
         ) : null}
 
@@ -215,10 +216,10 @@ export function AuthView({
             <button type="button" className="btn btn-outline" onClick={() => { setMode('signup'); setError(null); setInfo(null); }}>
               Não tenho conta — criar uma
             </button>
-            <button type="button" className="btn btn-ghost" onClick={() => void handleEmailLink()} disabled={busy}>
+            <button type="button" className="btn btn-text" onClick={() => void handleEmailLink()} disabled={busy}>
               Entrar com link por e-mail (sem senha)
             </button>
-            <button type="button" className="btn btn-ghost" onClick={() => { setMode('reset'); setError(null); setInfo(null); }}>
+            <button type="button" className="btn btn-text" onClick={() => { setMode('reset'); setError(null); setInfo(null); }}>
               Esqueci minha senha
             </button>
           </>
@@ -381,26 +382,40 @@ function ProfileEditor({
     }
   }
 
+  // Iniciais para o avatar (§9.10): círculo 64 px azul claro, iniciais
+  // em azul escuro, Headline M.
+  const iniciais =
+    (user.nome ?? user.email ?? '?')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0].toUpperCase())
+      .join('') || '?';
+
   return (
     <>
       <SectionTitle title="Minha conta" sub="Você está conectado" />
-      <div className="card" style={{ marginTop: 12 }}>
-        <p style={{ margin: 0 }}>
-          <strong>{user.email ?? 'Sem e-mail'}</strong>
-          <br />
-          <span className="meta">
-            Papel: {user.role === 'admin' ? 'Administrador' : user.role === 'comerciante' ? 'Comerciante' : 'Morador'}
-          </span>
-        </p>
+      <div className="card card-accent-blue" style={{ marginTop: 12 }}>
+        <div className="profile-head">
+          <span className="avatar" aria-hidden="true">{iniciais}</span>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ display: 'block', overflowWrap: 'anywhere' }}>{user.nome ?? user.email ?? 'Sem nome'}</strong>
+            <p className="meta" style={{ margin: '2px 0 0', overflowWrap: 'anywhere' }}>{user.email ?? 'Sem e-mail'}</p>
+            <span className={`badge ${user.role === 'admin' ? 'badge-promo' : user.role === 'comerciante' ? 'badge-success' : 'badge-info'}`} style={{ marginTop: 6 }}>
+              {user.role === 'admin' ? 'Administrador' : user.role === 'comerciante' ? 'Comerciante' : 'Morador'}
+            </span>
+          </div>
+        </div>
         <div className="btn-row" style={{ marginTop: 12 }}>
           <button type="button" className="btn btn-outline" onClick={onRefresh}>
             Atualizar dados
           </button>
-          <button type="button" className="btn btn-ghost" onClick={onSignOut}>
+          <button type="button" className="btn btn-text" onClick={onSignOut}>
             Sair da conta
           </button>
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, cursor: 'pointer' }}>
+        <label className="check-row" style={{ marginTop: 12 }}>
           <input
             type="checkbox"
             checked={som}
@@ -471,7 +486,7 @@ function ProfileEditor({
               Ative para receber os avisos de pedidos, mensagens do comércio e
               entregas mesmo com o app fechado.
             </p>
-            <button type="button" className="btn btn-primary" style={{ marginTop: 8 }} disabled={pushOcupado} onClick={() => void handleAtivarPush()}>
+            <button type="button" className="btn btn-secondary" style={{ marginTop: 8 }} disabled={pushOcupado} onClick={() => void handleAtivarPush()}>
               {pushOcupado ? 'Ativando…' : 'Ativar notificações'}
             </button>
           </>

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { repo } from '../api/directory';
 import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type Offer } from '../lib/types';
-import { CategoryIcon, IconClock, IconTag } from '../components/icons';
-import { BusinessCard, SectionTitle } from '../components/ui';
+import { CategoryIcon, IconCheck, IconClock, IconPin, IconSearch, IconTag } from '../components/icons';
+import { BusinessCard, EmptyState, SectionTitle } from '../components/ui';
 
 export interface HomeProps {
   businesses: Business[];
@@ -72,7 +72,9 @@ export function HomeView({
   return (
     <>
       <div className="search" role="search">
+        <IconSearch className="icon search-icon" aria-hidden="true" />
         <input
+          id="busca"
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -85,11 +87,15 @@ export function HomeView({
       <div className="chip-row">
         <button
           type="button"
-          className="chip"
+          className="chip chip-green"
           aria-pressed={onlyOpen}
           onClick={toggleOpenOnly}
         >
-          <IconClock className="icon" style={{ verticalAlign: '-4px', marginRight: 4 }} />
+          {onlyOpen ? (
+            <IconCheck className="icon icon-check" aria-hidden="true" />
+          ) : (
+            <IconClock className="icon" aria-hidden="true" />
+          )}
           Aberto agora
         </button>
       </div>
@@ -99,13 +105,11 @@ export function HomeView({
           <SectionTitle title={`Resultado da busca (${results.length})`} sub={query.trim()} />
           <div style={{ marginTop: 12 }}>
             {results.length === 0 ? (
-              <div className="empty card">
-                <strong>Nada encontrado por aqui.</strong>
-                <p>
-                  Tente outra palavra — ou cadastre o comércio que falta. O app cresce
-                  com a cidade.
-                </p>
-              </div>
+              <EmptyState
+                icon={<IconSearch className="icon" />}
+                title="Nada encontrado por aqui."
+                text="Tente outra palavra — ou cadastre o comércio que falta. O app cresce com a cidade."
+              />
             ) : (
               results.map((b) => (
                 <BusinessCard
@@ -120,14 +124,12 @@ export function HomeView({
           </div>
         </section>
       ) : businesses.length === 0 ? (
-        <section className="card" style={{ marginTop: 16 }}>
-          <h2 className="section-title" style={{ marginBottom: 8 }}>O comércio da cidade começa aqui</h2>
-          <p className="meta" style={{ margin: 0 }}>
-            O Chico Aí está começando e ainda não há comércios cadastrados. É você
-            que faz a lista crescer: se você tem um negócio em Francisco Dumont,
-            cadastre-o — é grátis e leva poucos minutos. O cadastro passa por uma
-            aprovação rápida do administrador e aí seu comércio aparece aqui.
-          </p>
+        <section style={{ marginTop: 16 }}>
+          <EmptyState
+            icon={<IconPin className="icon" />}
+            title="O comércio da cidade começa aqui"
+            text="O Chico Aí está começando e ainda não há comércios cadastrados. É você que faz a lista crescer: se você tem um negócio em Francisco Dumont, cadastre-o — é grátis e leva poucos minutos. O cadastro passa por uma aprovação rápida do administrador e aí seu comércio aparece aqui."
+          />
           <a className="btn btn-primary btn-block" style={{ marginTop: 12 }} href="#/comerciante">
             Cadastrar meu negócio
           </a>
@@ -136,7 +138,7 @@ export function HomeView({
         <>
           <section>
             <SectionTitle title="O que você procura?" sub="Tudo de Francisco Dumont num só lugar" />
-            <div className="cat-grid" style={{ marginTop: 12 }}>
+            <div className="chip-row chip-scroll" style={{ marginTop: 12 }}>
               {categories.map((c) => {
                 const count = counts.get(c.id) ?? 0;
                 if (count === 0) return null;
@@ -144,14 +146,11 @@ export function HomeView({
                   <button
                     key={c.id}
                     type="button"
-                    className="cat-card"
+                    className="chip"
                     onClick={() => onOpenCategory(c.id)}
                   >
                     <CategoryIcon name={c.icone} className="icon" />
-                    <span className="name">{c.nome}</span>
-                    <span className="count">
-                      {count} {count === 1 ? 'comércio' : 'comércios'}
-                    </span>
+                    {c.nome}
                   </button>
                 );
               })}
@@ -161,25 +160,37 @@ export function HomeView({
           {offers.length > 0 ? (
             <section>
               <SectionTitle title="Ofertas do dia" sub="Publicadas pelos comércios da cidade" />
-              <div style={{ marginTop: 12 }}>
+              <div className="offer-scroll">
                 {offers.slice(0, 3).map(({ offer, business }) => (
                   <div key={offer.id} className="card offer-card">
-                    <strong>{offer.titulo}</strong>
-                    <p className="meta" style={{ margin: '4px 0 0' }}>
-                      {business.nome} · válido até{' '}
-                      {new Date(`${offer.valida_ate}T12:00:00`).toLocaleDateString('pt-BR')}
-                    </p>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      style={{ marginTop: 10 }}
-                      onClick={onOpenOffers}
-                    >
-                      <IconTag className="icon" /> Ver todas as ofertas
-                    </button>
+                    <div className="offer-mini">
+                      {offer.foto_url ? (
+                        <img className="offer-thumb" src={offer.foto_url} alt="" loading="lazy" />
+                      ) : (
+                        <span className="offer-thumb" aria-hidden="true">
+                          <IconTag className="icon" />
+                        </span>
+                      )}
+                      <div className="offer-mini-body">
+                        <span className="badge badge-promo">Promoção</span>
+                        <strong style={{ marginTop: 6 }}>{offer.titulo}</strong>
+                        <p className="meta" style={{ margin: '4px 0 0' }}>
+                          {business.nome} · válido até{' '}
+                          {new Date(`${offer.valida_ate}T12:00:00`).toLocaleDateString('pt-BR')}
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 ))}
               </div>
+              <button
+                type="button"
+                className="btn btn-text"
+                style={{ marginTop: 4, alignSelf: 'flex-start' }}
+                onClick={onOpenOffers}
+              >
+                <IconTag className="icon" /> Ver todas as ofertas
+              </button>
             </section>
           ) : null}
 

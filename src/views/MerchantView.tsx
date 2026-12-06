@@ -183,7 +183,7 @@ export function MerchantView({
       <div className="install-banner" style={{ marginTop: 12 }}>
         <p>Prefere não preencher? Manda no WhatsApp.</p>
         <a
-          className="btn btn-whatsapp"
+          className="btn btn-outline"
           href={adminWaLink('Olá! Quero cadastrar meu negócio no Chico Aí. Nome do negócio: ')}
           target="_blank"
           rel="noopener noreferrer"

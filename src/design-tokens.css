@@ -1,46 +1,77 @@
 /* ==========================================================================
-   Design system — Chico Aí
-   CORES DA BANDEIRA DE FRANCISCO DUMONT/MG (oficiais, extraídas da foto da
-   bandeira enviada pelo Manoel em 06/12/2026, por amostragem de pixels).
-   Esta paleta SUBSTITUI a identidade anterior (verde-folha + âmbar sobre
-   creme). Fonte mantida: Nunito.
+   Design system — Chico Aí (fonte da verdade visual — v1.0, 06/12/2026)
+   Base: Material Design 3 adaptado à marca + reforço do iOS HIG +
+   padrões de apps de delivery. Documento de referência:
+   ~/workspace/chico-ai-design-system.md — este arquivo é o bloco de
+   tokens da §11.2, aplicado como escrito. Nenhum componente usa cor
+   hexadecimal direta: tudo passa por token semântico (--color-*).
    --------------------------------------------------------------------------
-   Este arquivo REGISTRA os tokens (fonte da verdade da paleta) e É
-   importado pelo app (main.tsx). O index.css mapeia os tokens para as
-   variáveis de uso (--primary etc.). O redesenho completo do layout
-   aguarda as diretrizes visuais do Manoel — as cores já aplicadas são as
-   da bandeira, sem mudar a estrutura das telas.
+   CORES DA BANDEIRA DE FRANCISCO DUMONT/MG (valores oficiais, extraídos
+   da foto da bandeira enviada pelo Manoel em 06/12/2026, por amostragem
+   de pixels). Fonte mantida: Nunito Variable empacotada (sem CDN).
    ========================================================================== */
 
 :root {
-  /* AZUL — campo da bandeira. Cor principal (fundo, cabeçalhos, primários). */
-  --chico-azul: #007bc1;
+  /* Marca — bandeira de Francisco Dumont/MG */
+  --brand-blue: #007bc1;
+  --brand-green: #00913c;
+  --brand-gold: #f2b705;
+  --brand-sky: #0bc6f9;
+  --brand-white: #ffffff;
 
-  /* VERDE — a cruz da bandeira. Cor secundária (destaques, confirmações,
-     disponibilidade). */
-  --chico-verde: #00913c;
+  /* Papéis semânticos — tema claro (M3 adaptado) */
+  --color-primary: #007bc1;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #cce5f3;
+  --color-on-primary-container: #004165;
+  --color-primary-dark: #005a8c;
+  --color-secondary: #00913c;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #cce9d8;
+  --color-on-secondary-container: #005423;
+  --color-secondary-dark: #006e2d;
+  --color-tertiary: #f2b705;
+  --color-on-tertiary: #12303f;
+  --color-tertiary-container: #fcf1cd;
+  --color-on-tertiary-container: #614902;
+  --color-info: #0284b8;
+  --color-info-container: #d9f4fe;
+  --color-on-info-container: #044f64;
+  --color-sky: #0bc6f9;
+  --color-error: #b3261e;
+  --color-on-error: #ffffff;
+  --color-error-container: #f9dedc;
+  --color-on-error-container: #601410;
+  --color-surface: #ffffff;
+  --color-on-surface: #12303f;
+  --color-on-surface-variant: #4a6b7c;
+  --color-background: #f4f8fb;
+  --color-surface-container-low: #edf3f7;
+  --color-surface-container: #e6eef3;
+  --color-surface-container-high: #dce8ef;
+  --color-surface-container-highest: #d2e0e8;
+  --color-outline: #b9cbd6;
+  --color-outline-variant: #d7e5ee;
 
-  /* BRANCO — fundo e texto sobre azul/verde. */
-  --chico-branco: #ffffff;
+  /* Tipografia */
+  --font-family: 'Nunito Variable', 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  /* DOURADO — faixa e tocha do brasão. Acento para destaques e CTAs
-     (amarelo-dourado harmônico com o azul e o verde). */
-  --chico-dourado: #f2b705;
+  /* Espaçamento (base 4px) */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
 
-  /* AZUL-CÉU — fundo do escudo. Cor de apoio (ícones, detalhes, estados
-     informativos). */
-  --chico-ceu: #0bc6f9;
+  /* Raios */
+  --radius-xs: 4px; --radius-sm: 8px; --radius-md: 12px;
+  --radius-lg: 16px; --radius-xl: 24px; --radius-full: 999px;
 
-  /* Tipografia (mantida). */
-  --chico-fonte: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Elevação */
+  --shadow-1: 0 1px 2px rgb(18 48 63 / 0.08), 0 1px 3px rgb(18 48 63 / 0.06);
+  --shadow-2: 0 2px 8px rgb(18 48 63 / 0.10), 0 1px 3px rgb(18 48 63 / 0.08);
+  --shadow-3: 0 6px 20px rgb(18 48 63 / 0.12), 0 2px 6px rgb(18 48 63 / 0.10);
+  --shadow-4: 0 12px 32px rgb(18 48 63 / 0.16), 0 4px 8px rgb(18 48 63 / 0.10);
 
-  /* Derivados (para uso no redesenho — tons da mesma família). */
-  --chico-azul-escuro: #005a8c; /* azul principal escurecido (hover/ativo) */
-  --chico-verde-escuro: #006e2d; /* verde secundário escurecido */
-  --chico-dourado-escuro: #c78f04; /* dourado escurecido (texto sobre claro) */
-  --chico-fundo: #f4f8fb; /* fundo claro azulado (derivado do azul + branco) */
-  --chico-texto: #12303f; /* texto principal (azul bem escuro, quase preto) */
-  --chico-texto-suave: #4a6b7c; /* texto secundário */
-  --chico-borda: #d7e5ee; /* bordas e divisórias */
-  --chico-erro: #c0392b; /* erro (fora da paleta — semântico, não de marca) */
+  /* Movimento */
+  --motion-short: 150ms; --motion-medium: 250ms; --motion-long: 350ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --easing-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
 }

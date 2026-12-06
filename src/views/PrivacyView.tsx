@@ -9,7 +9,7 @@ export function PrivacyView() {
     <>
       <SectionTitle title="Privacidade" sub="Como o Chico Aí trata seus dados (LGPD)" />
       <div className="card" style={{ marginTop: 12 }}>
-        <h3 className="section-title" style={{ marginBottom: 8 }}>O que coletamos</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>O que coletamos</h3>
         <p className="meta" style={{ margin: 0 }}>
           Quase nada. O app não pede cadastro para usar o diretório, ver ofertas ou
           pedir. Quando você faz um pedido, o comércio recebe só o que você digitou
@@ -20,7 +20,7 @@ export function PrivacyView() {
         </p>
       </div>
       <div className="card">
-        <h3 className="section-title" style={{ marginBottom: 8 }}>Conta (opcional)</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>Conta (opcional)</h3>
         <p className="meta" style={{ margin: 0 }}>
           Se você criar uma conta (para gerenciar um comércio ou sincronizar
           favoritos), guardamos só e-mail e nome. A senha fica criptografada no
@@ -28,7 +28,7 @@ export function PrivacyView() {
         </p>
       </div>
       <div className="card">
-        <h3 className="section-title" style={{ marginBottom: 8 }}>O que NÃO fazemos</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>O que NÃO fazemos</h3>
         <p className="meta" style={{ margin: 0 }}>
           Não vendemos, não alugamos e não compartilhamos seus dados com terceiros.
           Não mostramos propaganda de fora. Não rastreamos você por outros sites.
@@ -36,7 +36,7 @@ export function PrivacyView() {
         </p>
       </div>
       <div className="card">
-        <h3 className="section-title" style={{ marginBottom: 8 }}>Seus direitos</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>Seus direitos</h3>
         <p className="meta" style={{ margin: 0 }}>
           Você pode pedir a qualquer momento: ver seus dados, corrigir, exportar ou
           apagar sua conta e seus dados. É só falar com o admin no WhatsApp
@@ -44,7 +44,7 @@ export function PrivacyView() {
         </p>
       </div>
       <div className="card">
-        <h3 className="section-title" style={{ marginBottom: 8 }}>Segurança</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>Segurança</h3>
         <p className="meta" style={{ margin: 0 }}>
           O banco de dados tem controle de acesso por linha (só o dono vê os próprios
           dados), tudo via HTTPS, e o código passa por auditoria automática de

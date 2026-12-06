@@ -31,7 +31,8 @@ import {
   type OrderStatus,
   type OrderStatusHistory,
 } from '../lib/types';
-import { EmptyState, SectionTitle } from '../components/ui';
+import { complaintBadge, EmptyState, orderBadge, SectionTitle } from '../components/ui';
+import { IconCart, IconCheck } from '../components/icons';
 import { OrderMap } from '../components/OrderMap';
 
 const COMPLAINT_ABERTA: Complaint['status'][] = ['aberta', 'em_analise', 'aguardando_consentimento', 'reaberta'];
@@ -50,6 +51,71 @@ function valorCupom(c: Coupon): string {
   if (c.tipo === 'percentual' && c.valor_percentual !== null) return `${c.valor_percentual}% de desconto`;
   if (c.tipo === 'fixo' && c.valor_centavos !== null) return formatCents(c.valor_centavos);
   return 'Desconto';
+}
+
+/* Linha do tempo do pedido (§8.10): 5 nós (Pedido feito → Confirmado →
+ * Em preparo → Saiu para entrega → Entregue). Concluído = círculo verde
+ * com check; atual = círculo azul com ponto pulsante céu; futuro =
+ * cinza. O progresso vem do status atual + do histórico (o maior passo
+ * alcançado); cancelado deixa todos os nós futuros + aviso. */
+const TIMELINE_STEPS: { status: OrderStatus; rotulo: string }[] = [
+  { status: 'enviado', rotulo: 'Pedido feito' },
+  { status: 'confirmado', rotulo: 'Confirmado' },
+  { status: 'preparando', rotulo: 'Em preparo' },
+  { status: 'a_caminho', rotulo: 'Saiu para entrega' },
+  { status: 'entregue', rotulo: 'Entregue' },
+];
+
+function indicePasso(s: string): number {
+  return TIMELINE_STEPS.findIndex((p) => p.status === s);
+}
+
+function OrderTimeline({ status, history }: { status: OrderStatus; history: OrderStatusHistory[] }) {
+  let atual = indicePasso(status);
+  for (const h of history) atual = Math.max(atual, indicePasso(h.status_novo));
+  const cancelado = status === 'cancelado';
+  const todosConcluidos = status === 'entregue';
+  const tempoDe = (s: OrderStatus) => {
+    const h = history.find((x) => x.status_novo === s);
+    return h ? formatarData(h.criado_em) : null;
+  };
+  return (
+    <>
+      <ol className="timeline">
+        {TIMELINE_STEPS.map((p, i) => {
+          const cls = cancelado
+            ? 'todo'
+            : i < atual || (todosConcluidos && i === atual)
+              ? 'done'
+              : i === atual
+                ? 'current'
+                : 'todo';
+          const tempo = tempoDe(p.status);
+          return (
+            <li key={p.status} className={cls}>
+              <span className="timeline-dot" aria-hidden="true">
+                {cls === 'done' ? (
+                  <IconCheck className="icon" />
+                ) : cls === 'current' ? (
+                  <span className="pulse-dot" />
+                ) : null}
+              </span>
+              <span className="timeline-label">{p.rotulo}</span>
+              {tempo ? (
+                <>
+                  <br />
+                  <span className="timeline-time">{tempo}</span>
+                </>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {cancelado ? (
+        <p className="timeline-note">Pedido cancelado — veja o histórico abaixo.</p>
+      ) : null}
+    </>
+  );
 }
 
 export function OrdersView({
@@ -89,6 +155,7 @@ export function OrdersView({
       {localOrders.length === 0 ? (
         <div style={{ marginTop: 12 }}>
           <EmptyState
+            icon={<IconCart className="icon" />}
             title="Nenhum pedido ainda."
             text="Seus pedidos aparecem aqui depois que você confirma um pedido no carrinho."
           />
@@ -99,7 +166,7 @@ export function OrdersView({
             <article key={o.id} className="card" aria-label={`Pedido ${o.id}`}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <strong>{o.id}</strong>
-                <span className={`badge ${o.status === 'cancelado' ? 'badge-closed' : 'badge-open'}`}>
+                <span className={`badge ${orderBadge(o.status)}`}>
                   {ORDER_STATUS_LABELS[o.status]}
                 </span>
               </div>
@@ -113,7 +180,7 @@ export function OrdersView({
                   </li>
                 ))}
               </ul>
-              <p style={{ margin: '10px 0 0' }}>
+              <p className="order-total" style={{ margin: '10px 0 0' }}>
                 Total: <strong>{formatCents(o.total_centavos)}</strong>
               </p>
               {o.entrega ? <p className="meta" style={{ margin: '4px 0 0' }}>{o.entrega}</p> : null}
@@ -293,7 +360,7 @@ function OrderDetail({
       </button>
       <SectionTitle title={`Pedido ${atual.id}`} sub={business ? business.nome : 'Acompanhamento do pedido'} />
       <div style={{ marginTop: 12 }}>
-        <span className={`badge ${atual.status === 'cancelado' ? 'badge-closed' : 'badge-open'}`}>
+        <span className={`badge ${orderBadge(atual.status)}`}>
           {ORDER_STATUS_LABELS[atual.status]}
         </span>
       </div>
@@ -312,12 +379,10 @@ function OrderDetail({
 
       {/* Código de retirada (4 dígitos, gerado no banco quando a entrega é criada). */}
       {delivery && delivery.status !== 'cancelado' ? (
-        <div className="card" style={{ marginTop: 12 }}>
-          <h3 className="section-title" style={{ marginBottom: 4 }}>Código de retirada</h3>
-          <p style={{ margin: '0 0 4px', fontSize: '1.6rem', letterSpacing: '0.35em', fontWeight: 800 }}>
-            {delivery.codigo_retirada ?? '—'}
-          </p>
-          <p className="meta" style={{ margin: 0 }}>
+        <div className="pickup-code" style={{ marginTop: 12 }}>
+          <h3>Código de retirada</h3>
+          <p className="code">{delivery.codigo_retirada ?? '—'}</p>
+          <p>
             Mostre este código ao motoboy na hora de receber — ele só confirma a
             entrega com ele. Entrega: {DELIVERY_STATUS_LABELS[delivery.status]}.
           </p>
@@ -333,7 +398,7 @@ function OrderDetail({
       {/* Mapa com a moto — só durante a entrega ativa (LGPD). */}
       {entregaAtiva && delivery ? (
         <div className="card" style={{ marginTop: 12 }}>
-          <h3 className="section-title" style={{ marginBottom: 8 }}>Onde está seu pedido</h3>
+          <h3 className="subsection-title" style={{ marginBottom: 8 }}>Onde está seu pedido</h3>
           <OrderMap
             deliveryId={delivery.id}
             businessLat={business?.latitude ?? null}
@@ -364,35 +429,40 @@ function OrderDetail({
         {atual.observacao ? <p className="meta" style={{ margin: '4px 0 0' }}>Obs.: {atual.observacao}</p> : null}
       </div>
 
-      {/* Linha do tempo. */}
+      {/* Linha do tempo (§8.10): 5 nós + histórico detalhado. */}
       <div className="card" style={{ marginTop: 12 }}>
-        <h3 className="section-title" style={{ marginBottom: 8 }}>Andamento</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 12 }}>Andamento</h3>
         {loading ? (
           <p className="meta" style={{ margin: 0 }}>Carregando andamento…</p>
-        ) : history.length === 0 ? (
-          <p className="meta" style={{ margin: 0 }}>Pedido enviado — aguardando a confirmação do comércio.</p>
         ) : (
-          <ol style={{ margin: 0, paddingLeft: 18 }}>
-            {history.map((h) => (
-              <li key={h.id} style={{ marginBottom: 8 }}>
-                <strong>{ORDER_STATUS_LABELS[h.status_novo as OrderStatus] ?? h.status_novo}</strong>
-                {h.detalhe ? <span> — {h.detalhe}</span> : null}
-                <br />
-                <span className="meta">{formatarData(h.criado_em)}</span>
-              </li>
-            ))}
-          </ol>
+          <>
+            <OrderTimeline status={atual.status} history={history} />
+            {history.length === 0 ? (
+              <p className="meta" style={{ margin: '12px 0 0' }}>Pedido enviado — aguardando a confirmação do comércio.</p>
+            ) : (
+              <ol className="history-list">
+                {history.map((h) => (
+                  <li key={h.id}>
+                    <strong>{ORDER_STATUS_LABELS[h.status_novo as OrderStatus] ?? h.status_novo}</strong>
+                    {h.detalhe ? <span> — {h.detalhe}</span> : null}
+                    {' · '}
+                    {formatarData(h.criado_em)}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </>
         )}
       </div>
 
       {/* Confirmar recebimento. */}
       {atual.status === 'entregue' && !atual.recebimento_confirmado_em ? (
         <div className="card" style={{ marginTop: 12 }}>
-          <h3 className="section-title" style={{ marginBottom: 8 }}>Recebeu o pedido?</h3>
+          <h3 className="subsection-title" style={{ marginBottom: 8 }}>Recebeu o pedido?</h3>
           <p className="meta" style={{ margin: '0 0 10px' }}>
             Confirme o recebimento para fechar o pedido — fica registrado no histórico.
           </p>
-          <button type="button" className="btn btn-primary btn-block" disabled={confirmingReceipt} onClick={() => void handleConfirmReceipt()}>
+          <button type="button" className="btn btn-secondary btn-block" disabled={confirmingReceipt} onClick={() => void handleConfirmReceipt()}>
             {confirmingReceipt ? 'Confirmando…' : 'Confirmar recebimento'}
           </button>
         </div>
@@ -404,10 +474,10 @@ function OrderDetail({
 
       {/* Falar com o comércio: WhatsApp do pedido + ligação. */}
       <div className="card" style={{ marginTop: 12 }}>
-        <h3 className="section-title" style={{ marginBottom: 8 }}>Falar com o comércio</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 8 }}>Falar com o comércio</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {wa ? (
-            <a className="btn btn-primary" style={{ flex: 1 }} href={wa} target="_blank" rel="noopener noreferrer">
+            <a className="btn btn-outline" style={{ flex: 1 }} href={wa} target="_blank" rel="noopener noreferrer">
               WhatsApp sobre este pedido
             </a>
           ) : null}
@@ -424,7 +494,7 @@ function OrderDetail({
 
       {/* Chat do pedido. */}
       <div className="card" style={{ marginTop: 12 }}>
-        <h3 className="section-title" style={{ marginBottom: 4 }}>Conversa sobre o pedido</h3>
+        <h3 className="subsection-title" style={{ marginBottom: 4 }}>Conversa sobre o pedido</h3>
         <p className="meta" style={{ margin: '0 0 12px' }}>
           Só você e o comércio veem esta conversa. As mensagens chegam em tempo real.
         </p>
@@ -440,8 +510,8 @@ function OrderDetail({
                   style={{
                     alignSelf: minha ? 'flex-end' : 'flex-start',
                     maxWidth: '85%',
-                    background: minha ? '#007BC1' : '#eef4f8',
-                    color: minha ? '#fff' : 'var(--text)',
+                    background: minha ? 'var(--color-primary)' : 'var(--color-info-container)',
+                    color: minha ? '#fff' : 'var(--color-on-surface)',
                     borderRadius: 12,
                     padding: '8px 12px',
                   }}
@@ -577,7 +647,7 @@ function ComplaintSection({
 
   return (
     <div className="card" style={{ marginTop: 12 }}>
-      <h3 className="section-title" style={{ marginBottom: 4 }}>Reclamações</h3>
+      <h3 className="subsection-title" style={{ marginBottom: 4 }}>Reclamações</h3>
       <p className="meta" style={{ margin: '0 0 12px' }}>
         Algum problema com o pedido? O comércio responde — e, se não responder
         em 2 horas, o app aplica a resposta padrão (a mais favorável a você).
@@ -593,7 +663,7 @@ function ComplaintSection({
           <article key={c.id} className="card" style={{ marginTop: 8 }} aria-label={`Reclamação ${c.id}`}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <strong>{COMPLAINT_CATEGORY_LABELS[c.categoria]}</strong>
-              <span className="badge badge-open">{COMPLAINT_STATUS_LABELS[c.status]}</span>
+              <span className={`badge ${complaintBadge(c.status)}`}>{COMPLAINT_STATUS_LABELS[c.status]}</span>
             </div>
             <p className="meta" style={{ margin: '6px 0 0' }}>
               Aberta em {formatarData(c.criado_em)} · resposta até {formatarData(c.prazo_resposta_ate)}
@@ -665,7 +735,7 @@ function ComplaintSection({
                     <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={busyId === c.id}>
                       Confirmar reabertura (única)
                     </button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setReopenFor(null)}>
+                    <button type="button" className="btn btn-text" onClick={() => setReopenFor(null)}>
                       Cancelar
                     </button>
                   </div>

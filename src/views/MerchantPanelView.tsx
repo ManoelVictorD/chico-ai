@@ -30,7 +30,8 @@ import {
 } from '../lib/types';
 import { merchantSettingsSchema, offerSchema } from '../api/validation';
 import { mpCheckoutDisponivel } from '../lib/mercadopago';
-import { EmptyState, SectionTitle } from '../components/ui';
+import { complaintBadge, courierBadge, deliveryBadge, EmptyState, orderBadge, SectionTitle } from '../components/ui';
+import { IconCart, IconChat, IconMoto, IconTag } from '../components/icons';
 import { ComplaintEvents } from './OrdersView';
 
 export function MerchantPanelView({
@@ -130,6 +131,17 @@ function MerchantBusinessPanel({
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'produtos' | 'pedidos' | 'ofertas' | 'promocoes' | 'reclamacoes' | 'cupons' | 'pagamentos' | 'entregadores'>('produtos');
 
+  // Resumo do dia (§9.11): pedidos de hoje e faturamento do dia,
+  // excluindo cancelados e reembolsados. Datas no fuso de Francisco
+  // Dumont (America/Sao_Paulo).
+  const hojeISO = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  const pedidosHoje = orders.filter(
+    (o) => new Date(o.criado_em).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) === hojeISO,
+  );
+  const faturamentoHoje = pedidosHoje
+    .filter((o) => o.status !== 'cancelado' && o.status !== 'reembolsado')
+    .reduce((acc, o) => acc + o.total_centavos, 0);
+
   async function refresh() {
     setLoading(true);
     setError(null);
@@ -175,27 +187,36 @@ function MerchantBusinessPanel({
 
   return (
     <>
-      <div className="card" style={{ marginTop: 12 }}>
-        <strong>{business.nome}</strong>
-        <p className="meta" style={{ margin: '4px 0 0' }}>
+      <div className="summary-card" style={{ marginTop: 12 }}>
+        <p className="name">{business.nome}</p>
+        <p className="status-line">
           Status: {business.status === 'ativo' ? 'ativo (no ar)' : business.status === 'pendente' ? 'aguardando aprovação do admin' : business.status}
           {business.pix_chave ? ' · Pix cadastrado' : ' · sem chave Pix (cadastre para receber por Pix)'}
           {business.mp_ativo && business.mp_public_key ? ' · cartão online ativo' : ' · cartão online inativo'}
         </p>
-        <button type="button" className="btn btn-outline btn-block" style={{ marginTop: 10 }} onClick={() => onOpenBusiness(business.id)}>
+        <div className="stats">
+          <div>
+            <div className="stat-num">{pedidosHoje.length}</div>
+            <div className="stat-label">Pedidos hoje</div>
+          </div>
+          <div>
+            <div className="stat-num">{formatCents(faturamentoHoje)}</div>
+            <div className="stat-label">Faturamento hoje</div>
+          </div>
+        </div>
+        <button type="button" className="btn btn-tonal btn-block" style={{ marginTop: 16 }} onClick={() => onOpenBusiness(business.id)}>
           Ver como o cliente vê
         </button>
       </div>
 
-      <div className="chip-row" style={{ marginTop: 12 }} role="tablist" aria-label="Seções do painel">
+      <div className="tabs" style={{ marginTop: 12 }} role="tablist" aria-label="Seções do painel">
         {(['produtos', 'pedidos', 'ofertas', 'promocoes', 'reclamacoes', 'cupons', 'pagamentos', 'entregadores'] as const).map((t) => (
           <button
             key={t}
             type="button"
-            className="chip"
+            className="tab"
             role="tab"
             aria-selected={tab === t}
-            aria-pressed={tab === t}
             onClick={() => setTab(t)}
           >
             {t === 'produtos'
@@ -323,19 +344,19 @@ function ProductEditor({
       </form>
       <div style={{ marginTop: 12 }}>
         {products.length === 0 ? (
-          <EmptyState title="Catálogo vazio." text="Adicione o primeiro produto acima — ele aparece na página do seu comércio." />
+          <EmptyState icon={<IconTag className="icon" />} title="Catálogo vazio." text="Adicione o primeiro produto acima — ele aparece na página do seu comércio." />
         ) : (
           products.map((p) => (
             <div key={p.id} className="card product-row">
               <div className="product-info">
                 <strong>{p.nome}</strong>
                 <span className="product-price">{formatCents(p.preco_centavos)}</span>
-                <span className={`badge ${p.disponivel ? 'badge-open' : 'badge-closed'}`}>
+                <span className={`badge ${p.disponivel ? 'badge-success' : 'badge-closed'}`}>
                   {p.disponivel ? 'À venda' : 'Pausado'}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn btn-ghost" onClick={() => void handleToggle(p)}>
+                <button type="button" className="btn btn-text" onClick={() => void handleToggle(p)}>
                   {p.disponivel ? 'Pausar' : 'Ativar'}
                 </button>
                 <button type="button" className="btn btn-danger" onClick={() => void handleDelete(p)}>
@@ -375,6 +396,7 @@ function CourierManager({
       </p>
       {couriers.length === 0 ? (
         <EmptyState
+          icon={<IconMoto className="icon" />}
           title="Nenhum entregador vinculado ainda."
           text="Quando um motoboy se cadastrar e for vinculado ao seu comércio, ele aparece aqui — e você pode escolhê-lo na hora de enviar cada pedido."
         />
@@ -383,11 +405,11 @@ function CourierManager({
           <div key={c.id} className="card product-row">
             <div className="product-info">
               <strong>{c.nome}</strong>
-              <span className="product-price">
+              <span className="meta">
                 {c.veiculo ? COURIER_VEHICLE_LABELS[c.veiculo] : 'Veículo não informado'}
                 {c.placa ? ` · ${c.placa}` : ''}
               </span>
-              <span className={`badge ${c.status === 'aprovado' ? 'badge-open' : 'badge-closed'}`}>
+              <span className={`badge ${courierBadge(c.status)}`}>
                 {COURIER_STATUS_LABELS[c.status]}
                 {c.status === 'aprovado' ? (c.disponivel ? ' · disponível' : ' · indisponível') : ''}
               </span>
@@ -434,7 +456,7 @@ function OrderList({
   if (orders.length === 0) {
     return (
       <div style={{ marginTop: 12 }}>
-        <EmptyState title="Nenhum pedido ainda." text="Os pedidos dos clientes aparecem aqui — e você muda o status a cada etapa." />
+        <EmptyState icon={<IconCart className="icon" />} title="Nenhum pedido ainda." text="Os pedidos dos clientes aparecem aqui — e você muda o status a cada etapa." />
       </div>
     );
   }
@@ -451,7 +473,7 @@ function OrderList({
           <article key={o.id} className="card" aria-label={`Pedido ${o.id}`}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <strong>{o.id}</strong>
-              <span className={`badge ${o.status === 'cancelado' ? 'badge-closed' : 'badge-open'}`}>
+              <span className={`badge ${orderBadge(o.status)}`}>
                 {ORDER_STATUS_LABELS[o.status]}
               </span>
             </div>
@@ -561,11 +583,11 @@ function DeliveryChoice({
   if (delivery) {
     const courier = delivery.courier_id ? courierById.get(delivery.courier_id) : undefined;
     return (
-      <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+      <div style={{ marginTop: 12, borderTop: '1px solid var(--color-outline-variant)', paddingTop: 10 }}>
         <p style={{ margin: 0 }}>
           Entrega: <strong>{delivery.tipo === 'pool' ? 'Motoboy do pool' : 'Entregador próprio'}</strong>
           {' · '}
-          <span className={`badge ${delivery.status === 'cancelado' ? 'badge-closed' : 'badge-open'}`}>
+          <span className={`badge ${deliveryBadge(delivery.status)}`}>
             {DELIVERY_STATUS_LABELS[delivery.status]}
           </span>
         </p>
@@ -580,7 +602,7 @@ function DeliveryChoice({
           </p>
         ) : null}
         {delivery.status === 'aguardando_entregador' ? (
-          <button type="button" className="btn btn-ghost" style={{ marginTop: 8 }} disabled={saving} onClick={() => void handleCancel()}>
+          <button type="button" className="btn btn-text" style={{ marginTop: 8 }} disabled={saving} onClick={() => void handleCancel()}>
             Cancelar solicitação do pool
           </button>
         ) : null}
@@ -591,7 +613,7 @@ function DeliveryChoice({
   if (!canChoose) return null;
 
   return (
-    <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+    <div style={{ marginTop: 12, borderTop: '1px solid var(--color-outline-variant)', paddingTop: 10 }}>
       <p style={{ margin: '0 0 8px' }}>
         <strong>Quem entrega este pedido?</strong>
       </p>
@@ -853,7 +875,7 @@ function OfferEditor({
       </form>
       <div style={{ marginTop: 12 }}>
         {offers.length === 0 ? (
-          <EmptyState title="Nenhuma oferta ativa." text="Ofertas aparecem na página inicial e na página do seu comércio." />
+          <EmptyState icon={<IconTag className="icon" />} title="Nenhuma oferta ativa." text="Ofertas aparecem na página inicial e na página do seu comércio." />
         ) : (
           offers.map((o) => (
             <div key={o.id} className="card offer-card">
@@ -1047,7 +1069,7 @@ function PromotionEditor({
       </form>
       <div style={{ marginTop: 12 }}>
         {promotions.length === 0 ? (
-          <EmptyState title="Nenhuma promoção criada." text="Promoções baixam o preço do produto por tempo limitado — o cliente vê o preço riscado no catálogo." />
+          <EmptyState icon={<IconTag className="icon" />} title="Nenhuma promoção criada." text="Promoções baixam o preço do produto por tempo limitado — o cliente vê o preço riscado no catálogo." />
         ) : (
           promotions.map((p) => {
             const original = productPrice(p.product_id);
@@ -1057,7 +1079,7 @@ function PromotionEditor({
               <div key={p.id} className="card offer-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <strong>{productName(p.product_id)}</strong>
-                  <span className={`badge ${vigente ? 'badge-open' : 'badge-closed'}`}>
+                  <span className={`badge ${vigente ? 'badge-success' : 'badge-closed'}`}>
                     {vigente ? 'Ativa agora' : p.ativo ? 'Agendada' : 'Pausada'}
                   </span>
                 </div>
@@ -1081,7 +1103,7 @@ function PromotionEditor({
                   {p.limite !== null ? ` · ${p.usados}/${p.limite} usados` : ` · ${p.usados} usados`}
                 </p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                  <button type="button" className="btn btn-ghost" onClick={() => void handleToggle(p)}>
+                  <button type="button" className="btn btn-text" onClick={() => void handleToggle(p)}>
                     {p.ativo ? 'Pausar' : 'Ativar'}
                   </button>
                   <button type="button" className="btn btn-danger" onClick={() => void handleDelete(p)}>
@@ -1185,6 +1207,7 @@ function ComplaintsTab({
     return (
       <div style={{ marginTop: 12 }}>
         <EmptyState
+          icon={<IconChat className="icon" />}
           title="Nenhuma reclamação."
           text="Quando um cliente reclamar de um pedido, aparece aqui — e você resolve escolhendo entre as opções da categoria. Responda em até 2 horas: depois disso, o app aplica a resposta padrão."
         />
@@ -1204,7 +1227,7 @@ function ComplaintsTab({
           <strong>
             {COMPLAINT_CATEGORY_LABELS[c.categoria]} · Pedido {c.order_id}
           </strong>
-          <span className="badge badge-open">{COMPLAINT_STATUS_LABELS[c.status]}</span>
+          <span className={`badge ${complaintBadge(c.status)}`}>{COMPLAINT_STATUS_LABELS[c.status]}</span>
         </div>
         <p className="meta" style={{ margin: '6px 0 0' }}>
           Aberta em {new Date(c.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
@@ -1250,7 +1273,7 @@ function ComplaintsTab({
         ) : null}
 
         {podeConfirmarDevolucao ? (
-          <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+          <div style={{ marginTop: 12, borderTop: '1px solid var(--color-outline-variant)', paddingTop: 10 }}>
             <p style={{ margin: '0 0 8px' }}>
               <strong>O cliente aceitou a devolução.</strong> Execute o estorno
               {c.devolucao_forma === 'pix' ? ' via Pix' : ' no Mercado Pago'} e confirme aqui — o pedido vai para “Reembolsado”.
@@ -1315,7 +1338,7 @@ function ComplaintsTab({
               <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={busyId === c.id}>
                 {busyId === c.id ? 'Resolvendo…' : 'Resolver reclamação'}
               </button>
-              <button type="button" className="btn btn-ghost" onClick={() => setRespondingId(null)}>
+              <button type="button" className="btn btn-text" onClick={() => setRespondingId(null)}>
                 Cancelar
               </button>
             </div>
@@ -1338,13 +1361,13 @@ function ComplaintsTab({
       </p>
       {abertas.length > 0 ? (
         <>
-          <h3 className="section-title" style={{ marginBottom: 4 }}>Aguardando sua resposta ({abertas.length})</h3>
+          <h3 className="subsection-title" style={{ marginBottom: 4 }}>Aguardando sua resposta ({abertas.length})</h3>
           {abertas.map(renderComplaint)}
         </>
       ) : null}
       {resolvidas.length > 0 ? (
         <>
-          <h3 className="section-title" style={{ marginTop: 16, marginBottom: 4 }}>Resolvidas ({resolvidas.length})</h3>
+          <h3 className="subsection-title" style={{ marginTop: 16, marginBottom: 4 }}>Resolvidas ({resolvidas.length})</h3>
           {resolvidas.map(renderComplaint)}
         </>
       ) : null}
@@ -1377,6 +1400,7 @@ function CouponsTab({ coupons, orders }: { coupons: Coupon[]; orders: Order[] })
       {coupons.length === 0 ? (
         <div style={{ marginTop: 12 }}>
           <EmptyState
+            icon={<IconTag className="icon" />}
             title="Nenhum cupom emitido ainda."
             text="Cupons nascem quando você resolve uma reclamação com cupom de desconto — o cliente recebe o código e usa no próximo pedido."
           />
@@ -1387,7 +1411,7 @@ function CouponsTab({ coupons, orders }: { coupons: Coupon[]; orders: Order[] })
             <article key={c.id} className="card" aria-label={`Cupom ${c.codigo}`}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ letterSpacing: '0.05em' }}>{c.codigo}</strong>
-                <span className={`badge ${c.status === 'ativo' ? 'badge-open' : 'badge-closed'}`}>{c.status}</span>
+                <span className={`badge ${c.status === 'ativo' ? 'badge-success' : 'badge-closed'}`}>{c.status}</span>
               </div>
               <p style={{ margin: '8px 0 0' }}>
                 {c.tipo === 'percentual' && c.valor_percentual !== null

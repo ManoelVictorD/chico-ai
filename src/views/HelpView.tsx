@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react';
 import type { AuthUser } from '../api/auth';
 import { repo } from '../api/directory';
 import type { HelpArticle, SupportTicket } from '../lib/types';
-import { EmptyState, SectionTitle } from '../components/ui';
+import { IconChat, IconChevron } from '../components/icons';
+import { EmptyState, SectionTitle, ticketBadge } from '../components/ui';
 
 const CANAL_LABELS: Record<SupportTicket['canal'], string> = {
   app: 'No app (resposta aqui)',
@@ -27,6 +28,10 @@ export function HelpView({ user, onGoToAccount }: { user: AuthUser | null; onGoT
   const [articles, setArticles] = useState<HelpArticle[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [loading, setLoading] = useState(true);
+  /* Erro de CARREGAMENTO (artigos/tickets) — nunca exibe texto técnico
+   * cru (§8.15: falha de carregamento = empty state amigável + botão
+   * "Tentar novamente"). Erro de FORMULÁRIO usa `error` separado. */
+  const [loadError, setLoadError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [assunto, setAssunto] = useState('');
@@ -36,13 +41,15 @@ export function HelpView({ user, onGoToAccount }: { user: AuthUser | null; onGoT
 
   async function carregar() {
     setLoading(true);
-    setError(null);
+    setLoadError(false);
     try {
       const arts = await repo().listHelpArticles();
       setArticles(arts);
       if (user) setTickets(await repo().listMySupportTickets());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível carregar a ajuda.');
+    } catch {
+      // Mensagem amigável e genérica — o erro técnico (ex.: coluna do
+      // banco) nunca chega à tela do usuário (§8.15).
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -85,23 +92,41 @@ export function HelpView({ user, onGoToAccount }: { user: AuthUser | null; onGoT
       {error ? <p className="form-error" style={{ marginTop: 12 }}>{error}</p> : null}
       {info ? <p className="form-ok" style={{ marginTop: 12 }}>{info}</p> : null}
 
-      <h3 className="section-title" style={{ marginTop: 16, marginBottom: 8 }}>Perguntas frequentes</h3>
-      {loading ? (
+      <h3 className="subsection-title" style={{ marginTop: 16, marginBottom: 8 }}>Perguntas frequentes</h3>
+      {loadError ? (
+        <div>
+          <EmptyState
+            icon={<IconChat className="icon" />}
+            title="Não foi possível carregar a ajuda. Tente novamente."
+            text="As perguntas frequentes não carregaram desta vez — pode ser a conexão."
+          />
+          <button type="button" className="btn btn-tonal btn-block" style={{ marginTop: 12 }} onClick={() => void carregar()}>
+            Tentar novamente
+          </button>
+        </div>
+      ) : loading ? (
         <div className="card">
           <p className="meta" style={{ margin: 0 }}>Carregando…</p>
         </div>
       ) : articles.length === 0 ? (
-        <EmptyState title="Nenhum artigo ainda." text="Os artigos de ajuda aparecem aqui — enquanto isso, abra um ticket abaixo." />
+        <EmptyState
+          icon={<IconChat className="icon" />}
+          title="Nenhum artigo ainda."
+          text="Os artigos de ajuda aparecem aqui — enquanto isso, abra um ticket abaixo."
+        />
       ) : (
         articles.map((a) => (
-          <details key={a.id} className="card" style={{ marginTop: 8 }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{a.titulo}</summary>
-            <p className="meta" style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap' }}>{a.conteudo}</p>
+          <details key={a.id} className="card faq" style={{ marginTop: 8 }}>
+            <summary>
+              <span>{a.titulo}</span>
+              <IconChevron className="icon faq-arrow" aria-hidden="true" />
+            </summary>
+            <p className="faq-answer">{a.conteudo}</p>
           </details>
         ))
       )}
 
-      <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>Abrir um ticket</h3>
+      <h3 className="subsection-title" style={{ marginTop: 20, marginBottom: 8 }}>Abrir um ticket</h3>
       {!user ? (
         <div className="card">
           <p style={{ margin: 0 }}>
@@ -145,15 +170,30 @@ export function HelpView({ user, onGoToAccount }: { user: AuthUser | null; onGoT
 
       {user ? (
         <>
-          <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>Meus tickets ({tickets.length})</h3>
-          {tickets.length === 0 ? (
-            <EmptyState title="Nenhum ticket ainda." text="Quando você abrir um ticket, ele aparece aqui com a resposta." />
+          <h3 className="subsection-title" style={{ marginTop: 20, marginBottom: 8 }}>Meus tickets ({tickets.length})</h3>
+          {loadError ? (
+            <div>
+              <EmptyState
+                icon={<IconChat className="icon" />}
+                title="Não foi possível carregar seus tickets. Tente novamente."
+                text="A lista não carregou desta vez — pode ser a conexão. Seus tickets continuam salvos."
+              />
+              <button type="button" className="btn btn-tonal btn-block" style={{ marginTop: 12 }} onClick={() => void carregar()}>
+                Tentar novamente
+              </button>
+            </div>
+          ) : tickets.length === 0 ? (
+            <EmptyState
+              icon={<IconChat className="icon" />}
+              title="Nenhum ticket ainda."
+              text="Quando você abrir um ticket, ele aparece aqui com a resposta."
+            />
           ) : (
             tickets.map((t) => (
               <article key={t.id} className="card" style={{ marginTop: 8 }} aria-label={`Ticket ${t.assunto}`}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <strong>{t.assunto}</strong>
-                  <span className="badge badge-open">{TICKET_STATUS_LABELS[t.status]}</span>
+                  <span className={`badge ${ticketBadge(t.status)}`}>{TICKET_STATUS_LABELS[t.status]}</span>
                 </div>
                 <p className="meta" style={{ margin: '6px 0 0' }}>
                   {new Date(t.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}

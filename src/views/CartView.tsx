@@ -17,9 +17,15 @@ import type { AuthUser } from '../api/auth';
 import { cartSubtotalCentavos, type CartState } from '../lib/cart';
 import { createMercadoPagoCheckout, mpCheckoutDisponivel, mpFeeCentavos } from '../lib/mercadopago';
 import { formatCents } from '../lib/money';
-import { PAYMENT_METHOD_LABELS, type Business, type Order, type PaymentMethod } from '../lib/types';
-import { IconMinus, IconPlus } from '../components/icons';
+import { PAYMENT_METHOD_LABELS, type Business, type Coupon, type Order, type PaymentMethod } from '../lib/types';
+import { IconCart, IconMinus, IconPlus } from '../components/icons';
 import { EmptyState, SectionTitle } from '../components/ui';
+
+function valorCupom(c: Coupon): string {
+  if (c.tipo === 'percentual' && c.valor_percentual !== null) return `${c.valor_percentual}% de desconto`;
+  if (c.tipo === 'fixo' && c.valor_centavos !== null) return formatCents(c.valor_centavos);
+  return 'Desconto';
+}
 
 export function CartView({
   cart,
@@ -49,6 +55,8 @@ export function CartView({
   const [retirada, setRetirada] = useState(false);
   const [pagamento, setPagamento] = useState<PaymentMethod>('pix');
   const [cupom, setCupom] = useState('');
+  const [cupomMsg, setCupomMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [cupomValidando, setCupomValidando] = useState(false);
   const [avisoPreco, setAvisoPreco] = useState<string | null>(null);
   const [precosValidados, setPrecosValidados] = useState(false);
   const [sending, setSending] = useState(false);
@@ -86,12 +94,55 @@ export function CartView({
         <SectionTitle title="Seu carrinho" sub="Pedidos do comércio da cidade" />
         <div style={{ marginTop: 12 }}>
           <EmptyState
+            icon={<IconCart className="icon" />}
             title="Carrinho vazio."
             text="Abra um comércio e toque em “Adicionar” nos produtos que quiser."
           />
         </div>
       </>
     );
+  }
+
+  // "Aplicar" confere o cupom nos cupons da conta (código, status,
+  // validade e comércio) e mostra o desconto — o servidor valida tudo de
+  // novo na confirmação; aqui é só a prévia honesta para o cliente.
+  async function handleAplicarCupom() {
+    const codigo = cupom.trim().toUpperCase();
+    setCupomMsg(null);
+    if (!codigo) {
+      setCupomMsg({ ok: false, texto: 'Digite o código do cupom.' });
+      return;
+    }
+    setCupomValidando(true);
+    try {
+      const lista = await repo().listMyCoupons();
+      const achado = lista.find((c) => c.codigo.toUpperCase() === codigo);
+      if (!achado) {
+        setCupomMsg({ ok: false, texto: 'Cupom não encontrado na sua conta.' });
+        return;
+      }
+      if (achado.status !== 'ativo') {
+        setCupomMsg({
+          ok: false,
+          texto: `Este cupom está ${achado.status === 'usado' ? 'usado' : achado.status === 'expirado' ? 'expirado' : 'cancelado'} — não pode ser usado.`,
+        });
+        return;
+      }
+      if (achado.business_id && business && achado.business_id !== business.id) {
+        setCupomMsg({ ok: false, texto: 'Este cupom só vale em outro comércio.' });
+        return;
+      }
+      const hojeISO = new Date().toLocaleDateString('en-CA');
+      if (achado.validade.slice(0, 10) < hojeISO) {
+        setCupomMsg({ ok: false, texto: 'Este cupom expirou.' });
+        return;
+      }
+      setCupomMsg({ ok: true, texto: `Cupom válido: ${valorCupom(achado)} — o desconto é aplicado pelo servidor ao confirmar o pedido.` });
+    } catch {
+      setCupomMsg({ ok: false, texto: 'Não foi possível conferir o cupom agora — o servidor valida de novo ao confirmar.' });
+    } finally {
+      setCupomValidando(false);
+    }
   }
 
   // Mudar a quantidade invalida a revalidação de preços: o cliente
@@ -232,7 +283,7 @@ export function CartView({
             <strong className="cart-line-total">{formatCents(item.preco_centavos * item.quantidade)}</strong>
           </div>
         ))}
-        <div className="cart-total">
+        <div className="cart-total cart-subtotal">
           <span>Subtotal</span>
           <strong>{formatCents(subtotal)}</strong>
         </div>
@@ -252,14 +303,14 @@ export function CartView({
           {pedidoMinimo > 0 ? ` Pedido mínimo: ${formatCents(pedidoMinimo)}.` : ''}
           {business.tempo_preparo_min ? ` Preparo médio: ${business.tempo_preparo_min} min.` : ''}
         </p>
-        <button type="button" className="btn btn-ghost btn-block" style={{ marginTop: 12 }} onClick={onClearCart}>
+        <button type="button" className="btn btn-text btn-block" style={{ marginTop: 12 }} onClick={onClearCart}>
           Limpar carrinho
         </button>
       </div>
 
       {!user ? (
         <div className="card" style={{ marginTop: 12 }}>
-          <h3 className="section-title" style={{ marginBottom: 8 }}>Entre para pedir</h3>
+          <h3 className="subsection-title" style={{ marginBottom: 8 }}>Entre para pedir</h3>
           <p className="meta" style={{ margin: 0 }}>
             O pedido precisa de uma conta: é ela que identifica você para o
             comércio e guarda seus pedidos. Criar a conta é grátis e leva menos
@@ -326,17 +377,30 @@ export function CartView({
             Cupom de desconto (opcional)
             <span className="hint">Se você tem um cupom (ex.: de uma reclamação resolvida), digite o código — o servidor valida e aplica o desconto.</span>
           </label>
-          <input
-            id="c-cupom"
-            value={cupom}
-            onChange={(e) => setCupom(e.target.value.toUpperCase().replace(/\s/g, ''))}
-            placeholder="Ex.: CHICO-AB12CD34"
-            autoComplete="off"
-            maxLength={30}
-          />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              id="c-cupom"
+              value={cupom}
+              onChange={(e) => setCupom(e.target.value.toUpperCase().replace(/\s/g, ''))}
+              placeholder="Ex.: CHICO-AB12CD34"
+              autoComplete="off"
+              maxLength={30}
+              style={{ flex: 1 }}
+            />
+            <button
+              type="button"
+              className="btn btn-gold"
+              style={{ width: 'auto', minWidth: 110 }}
+              disabled={cupomValidando}
+              onClick={() => void handleAplicarCupom()}
+            >
+              {cupomValidando ? 'Conferindo…' : 'Aplicar'}
+            </button>
+          </div>
+          {cupomMsg ? <p className={cupomMsg.ok ? 'form-ok' : 'form-error'} style={{ marginTop: 8 }}>{cupomMsg.texto}</p> : null}
 
           {avisoPreco ? (
-            <div className="card" style={{ marginTop: 12, borderColor: '#FFB020' }}>
+            <div className="price-warning" style={{ marginTop: 12 }}>
               <p style={{ margin: 0 }}>
                 <strong>Preço atualizado antes de confirmar</strong>
               </p>
@@ -446,7 +510,7 @@ export function OrderConfirmationView({
 
       {mpError ? (
         <div className="card" style={{ marginTop: 12 }}>
-          <h3 className="section-title" style={{ marginBottom: 8 }}>
+          <h3 className="subsection-title" style={{ marginBottom: 8 }}>
             O pagamento com cartão não abriu
           </h3>
           <p className="meta" style={{ margin: '0 0 10px' }}>
@@ -460,7 +524,7 @@ export function OrderConfirmationView({
 
       {pixCopiaCola ? (
         <div className="card" style={{ marginTop: 12 }}>
-          <h3 className="section-title" style={{ marginBottom: 8 }}>
+          <h3 className="subsection-title" style={{ marginBottom: 8 }}>
             Pague com Pix
           </h3>
           <p className="meta" style={{ margin: '0 0 10px' }}>

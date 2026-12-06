@@ -17,7 +17,7 @@ import { isCurrentSessionRevoked, registerSession, startInactivityWatch, touchSe
 import { isSupabaseConfigured, getSupabase } from './lib/supabase';
 import { lerRetornoMercadoPago } from './lib/mercadopago';
 import { desbloquearSom, tocarSomNotificacao, somParaTipoNotificacao } from './utils/som-notificacao';
-import { CITY_NAME, CITY_POPULATION } from './lib/config';
+import { CITY_NAME } from './lib/config';
 import {
   addToCart,
   cartCount,
@@ -28,7 +28,7 @@ import {
   type CartState,
 } from './lib/cart';
 import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type Offer, type Order, type Product } from './lib/types';
-import { IconCart, IconHeart, IconHome, IconPlus, IconTag } from './components/icons';
+import { IconBell, IconCart, IconHeart, IconHome, IconSearch, IconTag, IconUser } from './components/icons';
 import { HomeView } from './views/HomeView';
 import { CategoryView } from './views/CategoryView';
 import { BusinessView } from './views/BusinessView';
@@ -416,16 +416,33 @@ export default function App() {
     { hash: '#/ofertas', label: 'Ofertas', icon: IconTag, current: route.name === 'offers' },
     { hash: '#/carrinho', label: 'Carrinho', icon: IconCart, current: route.name === 'cart', badge: cartCount(cart) },
     { hash: '#/favoritos', label: 'Favoritos', icon: IconHeart, current: route.name === 'favorites' },
-    { hash: '#/conta', label: 'Conta', icon: IconPlus, current: route.name === 'account' || route.name === 'panel' || route.name === 'admin' || route.name === 'courier' || route.name === 'courier-panel' },
+    { hash: '#/conta', label: 'Conta', icon: IconUser, current: route.name === 'account' || route.name === 'panel' || route.name === 'admin' || route.name === 'courier' || route.name === 'courier-panel' },
   ];
+
+  /* Header (§8.5): a busca leva à home e foca o campo de busca; o sino
+   * leva aos pedidos, onde aparecem as atualizações (status, mensagens). */
+  function handleSearchClick() {
+    navigate('#/');
+    window.setTimeout(() => {
+      document.getElementById('busca')?.focus();
+    }, 300);
+  }
 
   return (
     <div className="app">
       <header className="header">
-        <h1>Chico Aí</h1>
-        <p>
-          <span className="city">{CITY_NAME}</span> · {CITY_POPULATION} · o comércio da cidade no seu bolso
-        </p>
+        <div>
+          <h1>Chico Aí</h1>
+          <span className="city">{CITY_NAME}</span>
+        </div>
+        <div className="header-actions">
+          <button type="button" aria-label="Buscar comércio" onClick={handleSearchClick}>
+            <IconSearch className="icon" />
+          </button>
+          <button type="button" aria-label="Avisos de pedidos" onClick={() => navigate('#/pedidos')}>
+            <IconBell className="icon" />
+          </button>
+        </div>
       </header>
 
       <main className="main">
@@ -669,7 +686,9 @@ export default function App() {
               navigate(item.hash);
             }}
           >
-            <item.icon className="icon" />
+            <span className="nav-icon" aria-hidden="true">
+              <item.icon className="icon" />
+            </span>
             {item.label}
             {item.badge ? <span className="nav-badge" aria-label={`${item.badge} itens no carrinho}`}>{item.badge}</span> : null}
           </a>

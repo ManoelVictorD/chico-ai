@@ -9,6 +9,7 @@ import type { AuthUser } from '../api/auth';
 import { repo } from '../api/directory';
 import { formatCents } from '../lib/money';
 import type { Business, Coupon } from '../lib/types';
+import { IconTag } from '../components/icons';
 import { EmptyState, SectionTitle } from '../components/ui';
 
 const COUPON_STATUS_LABELS: Record<Coupon['status'], string> = {
@@ -36,6 +37,20 @@ export function CouponsView({
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  /* "Usar cupom": copia o código e leva ao carrinho, onde o código é
+   * colado no campo de cupom — o servidor valida na confirmação. */
+  async function handleUseCoupon(c: Coupon) {
+    try {
+      await navigator.clipboard.writeText(c.codigo);
+      setCopiedId(c.id);
+      window.setTimeout(() => setCopiedId((v) => (v === c.id ? null : v)), 3000);
+    } catch {
+      window.prompt('Copie o código do cupom:', c.codigo);
+    }
+    window.location.assign('#/carrinho');
+  }
 
   useEffect(() => {
     // Sem login não há o que carregar — a tela mostra o convite para entrar.
@@ -79,6 +94,7 @@ export function CouponsView({
       ) : coupons.length === 0 ? (
         <div style={{ marginTop: 12 }}>
           <EmptyState
+            icon={<IconTag className="icon" />}
             title="Nenhum cupom ainda."
             text="Quando um comércio resolver uma reclamação com cupom (ou te der um desconto), ele aparece aqui — com o código, o valor e a validade."
           />
@@ -89,10 +105,10 @@ export function CouponsView({
             Para usar, digite o código no carrinho antes de confirmar o pedido. Um cupom vale para um pedido.
           </p>
           {coupons.map((c) => (
-            <article key={c.id} className="card" aria-label={`Cupom ${c.codigo}`}>
+            <article key={c.id} className="card coupon-card" aria-label={`Cupom ${c.codigo}`}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: '1.2rem', letterSpacing: '0.05em' }}>{c.codigo}</strong>
-                <span className={`badge ${c.status === 'ativo' ? 'badge-open' : 'badge-closed'}`}>
+                <strong className="coupon-code">{c.codigo}</strong>
+                <span className={`badge ${c.status === 'ativo' ? 'badge-coupon' : 'badge-closed'}`}>
                   {COUPON_STATUS_LABELS[c.status]}
                 </span>
               </div>
@@ -104,6 +120,11 @@ export function CouponsView({
                 {c.usado_em ? ` · usado em ${new Date(c.usado_em).toLocaleDateString('pt-BR')}` : ''}
                 {c.complaint_id ? ' · gerado por uma reclamação resolvida' : ''}
               </p>
+              {c.status === 'ativo' ? (
+                <button type="button" className="btn btn-gold btn-block" style={{ marginTop: 12 }} onClick={() => void handleUseCoupon(c)}>
+                  {copiedId === c.id ? 'Código copiado — cole no carrinho' : 'Usar cupom'}
+                </button>
+              ) : null}
             </article>
           ))}
         </div>

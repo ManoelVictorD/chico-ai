@@ -1,5 +1,15 @@
 // Ícones SVG inline (sem emoji, sem fonte de ícones — o app tem que carregar
-// em 3G). Traços limpos, 24x24, stroke atual.
+// em 3G). Traços limpos, grade 24×24, stroke 2 px, cantos arredondados (§6
+// do design system). Todo SVG com width/height explícitos — sem isso o
+// navegador usa 300×150 e o ícone sai gigante e cortado.
+// Inventário (§6): IconHome, IconTag, IconCart, IconHeart, IconUser
+// (Conta — substitui o IconPlus, que não significava nada), IconSearch,
+// IconPin, IconClock, IconStar, IconPhone, IconChat, IconShare, IconMoto,
+// IconBread, IconPlate, IconCross, IconScissors, IconFuel, IconWrench,
+// IconMinus, IconPlus, IconCheck (check do chip de filtro ativo, §8.7),
+// IconChevron (seta do FAQ, §8.15), IconBell (sino do header, §8.5),
+// IconShield (aviso de segurança do cadastro, §8.8), IconGoogle ("G" do
+// botão "Entrar com Google", §9.10).
 import type { CSSProperties, JSX } from 'react';
 
 type IconProps = { className?: string; style?: CSSProperties };
@@ -9,6 +19,8 @@ function Svg({ children, className, style }: IconProps & { children: React.React
     <svg
       className={className}
       style={style}
+      width={24}
+      height={24}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -202,6 +214,71 @@ export function IconClock({ className }: IconProps) {
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7v5l3 2" />
     </Svg>
+  );
+}
+
+/* Conta — pessoa (§6: o item "Conta" usava IconPlus, um "+", que não
+ * significa nada; agora é uma pessoa). */
+export function IconUser({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </Svg>
+  );
+}
+
+/* Check do chip de filtro ativo (§8.7) e do nó concluído da timeline. */
+export function IconCheck({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M20 6 9 17l-5-5" />
+    </Svg>
+  );
+}
+
+/* Seta do FAQ (§8.15) — gira 180° quando a pergunta abre. */
+export function IconChevron({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="m6 9 6 6 6-6" />
+    </Svg>
+  );
+}
+
+/* Sino de notificações do header (§8.5). */
+export function IconBell({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+      <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+    </Svg>
+  );
+}
+
+/* Escudo do aviso de segurança do cadastro de motoboy (§8.8). */
+export function IconShield({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+    </Svg>
+  );
+}
+
+/* "G" do botão "Entrar com Google" (§9.10). Glifo de marca (uma cor,
+ * currentColor) — o botão é contorno e o "G" herda o azul primário. */
+export function IconGoogle({ className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={24}
+      height={24}
+      viewBox="0 0 488 512"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M488 261.8C488 403.3 391.1 504 248 504 110.8 504 0 393.2 0 256S110.8 8 248 8c66.8 0 123 24.5 166.3 64.9l-67.5 64.9C258.5 52.6 94.3 116.6 94.3 256c0 86.5 69.1 156.6 153.7 156.6 98.2 0 135-70.4 140.8-106.9H248v-85.3h236.1c2.3 12.7 3.9 24.9 3.9 41.4z" />
+    </svg>
   );
 }
 

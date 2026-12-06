@@ -1,35 +1,11 @@
-/* Chico Aí — cores da bandeira de Francisco Dumont/MG (oficiais — ver
- * src/design-tokens.css, fonte da verdade da paleta). Azul #007BC1 é a cor
- * PRIMÁRIA visível (cabeçalho, botões, destaques); verde #00913C marca
- * confirmação/disponibilidade; dourado #F2B705 é o acento; azul-céu
- * #0BC6F9 é o apoio. Texto grande (base 18px), botões grandes (mín. 52px),
- * contraste alto, poucos passos até o contato. Fonte Nunito Variable
- * EMPACOTADA no app (sem CDN — o app tem que carregar em 3G). */
-
-:root {
-  --primary: #007bc1;
-  --primary-dark: #005a8c;
-  --primary-deep: #004165;
-  --primary-soft: #e1f0f9;
-  --green: #00913c;
-  --green-dark: #006e2d;
-  --green-deep: #005423;
-  --green-soft: #e2f4e9;
-  --amber: #f2b705;
-  --amber-dark: #c78f04;
-  --amber-soft: #fdf6d8;
-  --sky: #0bc6f9;
-  --bg: #f4f8fb;
-  --surface: #ffffff;
-  --text: #12303f;
-  --muted: #4a6b7c;
-  --border: #d7e5ee;
-  --danger: #b3261e;
-  --radius: 16px;
-  --radius-lg: 20px;
-  --shadow: 0 2px 8px rgb(31 41 55 / 0.08);
-  --shadow-lg: 0 6px 20px rgb(31 41 55 / 0.12);
-}
+/* Chico Aí — estilos do design system (v1.0, 06/12/2026).
+ * Fonte da verdade: ~/workspace/chico-ai-design-system.md (M3 adaptado
+ * à bandeira de Francisco Dumont/MG + reforço do iOS HIG + padrões de
+ * delivery). Regra de ouro: nenhuma cor hexadecimal direta fora dos
+ * tokens de src/design-tokens.css — tudo passa por --color-*.
+ * Papéis da bandeira: azul = primário/navegação, verde = ok/disponível,
+ * dourado = destaque/promoção, céu = informação/em andamento, branco =
+ * base. Fonte Nunito Variable EMPACOTADA no app (sem CDN). */
 
 * {
   box-sizing: border-box;
@@ -39,8 +15,8 @@
  * o SVG sem width/height usa o tamanho padrão do navegador (300×150) e o
  * ícone sai gigante e cortado dentro de botões e chips — foi o que
  * acontecia no botão "Ligar" dos cartões do catálogo e no "Aberto agora".
- * As regras mais específicas abaixo (.cat-card .icon, .bottom-nav .icon,
- * .qty-btn .icon) continuam valendo onde o tamanho é outro. */
+ * Os ícones do app também carregam width/height explícitos no SVG
+ * (src/components/icons.tsx, §6 do documento). */
 .icon {
   width: 24px;
   height: 24px;
@@ -48,22 +24,20 @@
 }
 
 html {
-  font-size: 18px;
+  font-size: 16px;
 }
 
 body {
   margin: 0;
-  font-family:
-    'Nunito Variable', 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto,
-    'Helvetica Neue', Arial, sans-serif;
-  background: var(--bg);
-  color: var(--text);
+  font-family: var(--font-family);
+  background: var(--color-background);
+  color: var(--color-on-surface);
   line-height: 1.5;
   -webkit-text-size-adjust: 100%;
 }
 
 a {
-  color: var(--primary);
+  color: var(--color-primary);
 }
 
 button {
@@ -78,137 +52,388 @@ textarea {
   color: inherit;
 }
 
+/* Foco visível em todo elemento interativo (§10 do documento). */
+a:focus-visible,
+button:focus-visible,
+[role='tab']:focus-visible,
+[role='switch']:focus-visible,
+summary:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--color-background),
+    0 0 0 4px var(--color-primary);
+}
+
+/* ---------------- Tipografia (§4) — escala M3 adaptada, Nunito -------- */
+
+.display-l {
+  font-size: 40px;
+  line-height: 44px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.display-m {
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 800;
+  letter-spacing: -0.25px;
+}
+
+.headline-l {
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 800;
+}
+
+.headline-m {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 800;
+}
+
+.headline-s {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 800;
+}
+
+.title-l {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
+}
+
+.title-m {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.title-s {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.body-l {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+
+.body-m {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
+}
+
+.body-s {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+
+.label-l {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.label-m {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.label-s {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+/* Texto secundário / metadados (Body M, cor variante — usado em 100+
+ * lugares; §4: nunca menor que 14 px para esta cor). */
+.meta {
+  color: var(--color-on-surface-variant);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* ---------------- Estrutura do app (§5.4) ------------------------------ */
+
 .app {
-  max-width: 640px;
+  max-width: 480px;
   margin: 0 auto;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--color-background);
   /* Espaço para a navegação inferior FIXA (64px + safe-area do aparelho).
    * Sem o safe-area, em aparelhos com barra de gestos a navegação cobre as
    * últimas linhas do rodapé — a frase final aparecia cortada no meio da
    * palavra ("cada comércio é cadastra…"). */
-  padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
-}
-
-.header {
-  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 60%, var(--primary-deep) 100%);
-  color: #fff;
-  padding: 20px 20px 18px;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-}
-
-.header h1 {
-  margin: 0;
-  font-size: 1.7rem;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-}
-
-.header p {
-  margin: 4px 0 0;
-  font-size: 0.95rem;
-  opacity: 0.92;
-}
-
-.header .city {
-  font-weight: 700;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
 .main {
   padding: 16px 16px 24px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
-.search {
+/* ---------------- Header (§8.5) ---------------------------------------- */
+
+.header {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  height: 56px;
+  flex: none;
   display: flex;
-  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px 0 16px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  /* Linha de acento dourada de 3 px na base — o detalhe que liga o
+   * header ao resto da paleta. */
+  border-bottom: 3px solid var(--color-tertiary);
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 800;
+  color: var(--color-on-primary);
+  white-space: nowrap;
+}
+
+.header .city {
+  display: block;
+  font-size: 14px;
+  line-height: 16px;
+  font-weight: 400;
+  color: rgb(255 255 255 / 0.8);
+  white-space: nowrap;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.header-actions button {
+  width: 48px;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-on-primary);
+  padding: 0;
+}
+
+.header-actions button:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.header-actions button:active {
+  transform: scale(0.97);
+}
+
+/* ---------------- Barra de busca (§8.6) --------------------------------- */
+
+.search {
+  position: relative;
+  display: flex;
+}
+
+.search .search-icon {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  color: var(--color-on-surface-variant);
+  pointer-events: none;
 }
 
 .search input {
   flex: 1;
-  min-height: 56px;
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px 16px;
-  font-size: 1.05rem;
-  background: var(--surface);
   width: 100%;
+  height: 52px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-full);
+  padding: 12px 16px 12px 48px;
+  font-size: 16px;
+  line-height: 24px;
+  background: var(--color-surface-container-high);
+  color: var(--color-on-surface);
+  box-shadow: none;
+}
+
+.search input::placeholder {
+  color: var(--color-on-surface-variant);
 }
 
 .search input:focus {
-  outline: 3px solid var(--primary);
-  outline-offset: 1px;
-  border-color: var(--primary);
+  outline: none;
+  border-color: var(--color-primary);
+  background: var(--color-surface);
 }
+
+/* ---------------- Botões (§8.1) ---------------------------------------- */
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 12px 20px;
-  border-radius: var(--radius);
-  border: 2px solid transparent;
-  font-size: 1.05rem;
+  gap: 8px;
+  min-height: 52px;
+  padding: 12px 24px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid transparent;
+  font-size: 16px;
+  line-height: 22px;
   font-weight: 700;
   text-decoration: none;
   text-align: center;
-  line-height: 1.25;
+  transition:
+    background-color var(--motion-short) var(--easing-standard),
+    transform var(--motion-short) var(--easing-standard),
+    box-shadow var(--motion-short) var(--easing-standard),
+    filter var(--motion-short) var(--easing-standard);
 }
 
+.btn .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+/* Primário — ação principal da tela. Largura total por convenção do app
+ * (formulários e carrinho); .btn-block marca o mesmo explicitamente. */
 .btn-primary {
-  background: var(--primary);
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   width: 100%;
+  box-shadow: var(--shadow-1);
 }
 
-.btn-primary:active {
-  background: var(--primary-dark);
+.btn-primary:hover {
+  background: var(--color-primary-dark);
 }
 
-.btn-whatsapp {
-  background: #128c4a;
-  color: #fff;
+/* Secundário (verde) — confirmação/sucesso. O preenchimento é o verde
+ * ESCURO #006E2D: branco sobre o verde puro #00913C falha o contraste AA
+ * (§3.4). O verde puro só aparece em selo e gráfico, nunca com texto
+ * branco pequeno. */
+.btn-secondary {
+  background: var(--color-secondary-dark);
+  color: var(--color-on-primary);
   width: 100%;
+  box-shadow: var(--shadow-1);
 }
 
-.btn-whatsapp:active {
-  background: #0d6e39;
+.btn-secondary:hover {
+  background: var(--color-on-secondary-container);
 }
 
-.btn-outline {
-  background: var(--surface);
-  border-color: var(--primary);
-  color: var(--primary);
+/* Dourado — CTA de oferta/promoção. Texto escuro, nunca branco (§3.4). */
+.btn-gold {
+  background: var(--color-tertiary);
+  color: var(--color-on-tertiary);
+  width: 100%;
+  box-shadow: var(--shadow-1);
 }
 
-.btn-ghost {
-  background: transparent;
-  border-color: var(--border);
-  color: var(--text);
+.btn-gold:hover {
+  filter: brightness(0.93);
+}
+
+.btn-gold:active {
+  filter: brightness(0.88);
+}
+
+/* Tonal — ação secundária em destaque. */
+.btn-tonal {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
   min-height: 48px;
-  font-size: 0.95rem;
+  padding: 12px 20px;
 }
 
+.btn-tonal:hover {
+  filter: brightness(0.96);
+}
+
+/* Contorno — ação secundária ("Ligar", "Chat"). */
+.btn-outline {
+  background: var(--color-surface);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  min-height: 48px;
+  padding: 12px 20px;
+}
+
+.btn-outline:hover {
+  background: var(--color-primary-container);
+}
+
+/* Texto — ação terciária ("Cancelar", "Ver tudo"). */
+.btn-text {
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-primary);
+  min-height: 48px;
+  padding: 12px 16px;
+}
+
+.btn-text:hover {
+  background: var(--color-primary-container);
+}
+
+/* Perigo — excluir, cancelar pedido (com confirmação). */
 .btn-danger {
-  background: #fff;
-  border-color: var(--danger);
-  color: var(--danger);
+  background: var(--color-error);
+  color: var(--color-on-error);
+  min-height: 48px;
+  padding: 12px 20px;
+}
+
+.btn-danger:hover {
+  filter: brightness(0.9);
+}
+
+.btn-sm {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .btn:disabled {
-  opacity: 0.55;
+  background: var(--color-surface-container-high);
+  color: rgb(74 107 124 / 0.38);
+  border-color: transparent;
+  box-shadow: none;
   cursor: not-allowed;
+  transform: none;
+  filter: none;
 }
 
 .btn-block {
@@ -221,19 +446,34 @@ textarea {
   gap: 10px;
 }
 
+/* ---------------- Títulos de seção (§4) --------------------------------- */
+
+/* Título de seção dentro da tela: Headline M (24 px / 800). */
 .section-title {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 24px;
+  line-height: 30px;
   font-weight: 800;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
+  color: var(--color-on-surface);
+}
+
+/* Subseção (h3 dentro de uma tela): Headline S (20 px / 800). */
+.subsection-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 800;
+  color: var(--color-on-surface);
 }
 
 .section-sub {
   margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 0.95rem;
+  color: var(--color-on-surface-variant);
+  font-size: 15px;
+  line-height: 22px;
 }
+
+/* ---------------- Chips (§8.7) ------------------------------------------ */
 
 .chip-row {
   display: flex;
@@ -241,102 +481,212 @@ textarea {
   flex-wrap: wrap;
 }
 
+/* Rolagem horizontal (chips de categoria na home, §9.1). */
+.chip-scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 0 16px;
+}
+
+.chip-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 .chip {
-  min-height: 44px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  border: 2px solid var(--border);
-  background: var(--surface);
-  font-size: 0.95rem;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--color-outline);
+  background: var(--color-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  color: var(--color-on-surface-variant);
+  transition:
+    background-color var(--motion-short) var(--easing-standard),
+    color var(--motion-short) var(--easing-standard),
+    border-color var(--motion-short) var(--easing-standard);
+}
+
+.chip .icon {
+  width: 20px;
+  height: 20px;
 }
 
 .chip[aria-pressed='true'] {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #fff;
+  background: var(--color-primary);
+  border-color: transparent;
+  color: var(--color-on-primary);
 }
 
-.cat-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+/* Chip de filtro ativo (ex.: "Aberto agora"): fundo verde claro + texto
+ * verde escuro + ícone de check 16 px. */
+.chip-green[aria-pressed='true'] {
+  background: var(--color-secondary-container);
+  border-color: transparent;
+  color: var(--color-on-secondary-container);
 }
 
-.cat-card {
+.chip-green[aria-pressed='true'] .icon-check {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------------- Abas (§8.14) ------------------------------------------ */
+
+.tabs {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 16px;
-  min-height: 108px;
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  text-align: left;
-  box-shadow: var(--shadow);
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--color-outline-variant);
 }
 
-.cat-card:active {
-  border-color: var(--primary);
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
-.cat-card .icon {
-  width: 40px;
-  height: 40px;
-  color: var(--primary);
-}
-
-.cat-card .name {
+.tab {
+  flex: none;
+  padding: 12px 12px 10px;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 700;
-  font-size: 1.02rem;
-  line-height: 1.25;
+  color: var(--color-on-surface-variant);
+  white-space: nowrap;
+  transition:
+    color var(--motion-short) var(--easing-standard),
+    border-color var(--motion-short) var(--easing-standard);
 }
 
-.cat-card .count {
-  color: var(--muted);
-  font-size: 0.9rem;
+.tab[aria-selected='true'] {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
 }
+
+/* ---------------- Cartões (§5.2, §5.3, §8.2) ---------------------------- */
 
 .card {
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
   padding: 16px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-1);
 }
 
 .card + .card {
   margin-top: 12px;
 }
 
+/* Cartões com acento lateral por significado — usados em avisos,
+ * status do motoboy/comércio e aprovações. */
+.card-accent-green {
+  border-left: 6px solid var(--color-secondary);
+}
+
+.card-accent-gold {
+  border-left: 6px solid var(--color-tertiary);
+}
+
+.card-accent-sky {
+  border-left: 6px solid var(--color-sky);
+}
+
+.card-accent-blue {
+  border-left: 6px solid var(--color-primary);
+}
+
+/* Cartão do motoboy/comerciante: a borda lateral diz o status de longe
+ * (verde = aprovado, dourado = aguardando, vermelho = rejeitado). */
+.courier-card[data-status='aprovado'] {
+  border-left: 6px solid var(--color-secondary);
+}
+
+.courier-card[data-status='pendente'] {
+  border-left: 6px solid var(--color-tertiary);
+}
+
+.courier-card[data-status='rejeitado'] {
+  border-left: 6px solid var(--color-error);
+}
+
+.courier-card[data-status='inativo'] {
+  border-left: 6px solid var(--color-outline-variant);
+}
+
+/* Cartão de comércio (§8.2): raio 16, elevação 1, fundo branco.
+ * Capa 16:9 (foto) ou faixa de 48 px em gradiente azul com o ícone da
+ * categoria em branco 32 px — nunca cartão sem identidade visual. */
 .biz-card {
   display: block;
   width: 100%;
   text-align: left;
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px;
-  box-shadow: var(--shadow);
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
   color: inherit;
   text-decoration: none;
+  overflow: hidden;
+  transition:
+    box-shadow var(--motion-short) var(--easing-standard),
+    border-color var(--motion-short) var(--easing-standard);
 }
 
 .biz-card + .biz-card {
   margin-top: 12px;
 }
 
+.biz-card:hover,
+.biz-card:active {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-2);
+}
+
+.biz-cover-img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+  background: var(--color-primary-container);
+}
+
+.biz-cover-band {
+  height: 48px;
+  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.biz-cover-band .icon {
+  width: 32px;
+  height: 32px;
+  color: var(--color-on-primary);
+}
+
+.biz-card-body {
+  padding: 16px;
+}
+
 .biz-card h3 {
   margin: 0;
-  font-size: 1.15rem;
-  line-height: 1.3;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
 }
 
 .biz-card .meta {
   margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 0.95rem;
 }
 
 .biz-card .row {
@@ -347,262 +697,181 @@ textarea {
   flex-wrap: wrap;
 }
 
+/* ---------------- Selos e badges (§8.9) --------------------------------- */
+
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 0.88rem;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 700;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
 }
 
-.badge-open {
-  background: var(--green-soft);
-  color: var(--green-dark);
+/* Aberto agora / sucesso / concluído — verde sólido, texto branco em
+ * caixa alta, com ponto branco pulsante ("ao vivo"). */
+.badge-success {
+  background: var(--color-secondary);
+  color: var(--color-on-secondary);
+  text-transform: uppercase;
 }
 
 .badge-closed {
-  background: #f3f4f6;
-  color: var(--muted);
+  background: var(--color-surface-container-high);
+  color: var(--color-on-surface-variant);
 }
 
-.badge-amber {
-  background: var(--amber-soft);
-  color: #7c4a03;
+/* Promoção — dourado sólido, texto escuro em caixa alta (nunca branco). */
+.badge-promo {
+  background: var(--color-tertiary);
+  color: var(--color-on-tertiary);
+  text-transform: uppercase;
 }
 
-.badge-verified {
-  background: var(--green-soft);
-  color: var(--green-dark);
+.badge-new {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+.badge-info {
+  background: var(--color-info-container);
+  color: var(--color-on-info-container);
+}
+
+.badge-coupon {
+  background: var(--color-secondary-container);
+  color: var(--color-on-secondary-container);
+}
+
+.badge-attention {
+  background: var(--color-tertiary-container);
+  color: var(--color-on-tertiary-container);
+}
+
+.badge-error {
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
 }
 
 .dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: currentColor;
   flex: none;
+  animation: pulse 1.6s ease-in-out infinite;
 }
 
-.detail-hero {
-  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 60%, var(--primary-deep) 100%);
-  color: #fff;
-  border-radius: var(--radius-lg);
-  padding: 20px;
-  box-shadow: var(--shadow-lg);
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
-.detail-hero h2 {
-  margin: 0;
-  font-size: 1.45rem;
-  font-weight: 800;
-  line-height: 1.25;
-}
-
-.detail-hero .meta {
-  margin: 8px 0 0;
-  opacity: 0.92;
-  font-size: 0.98rem;
-}
-
-.kv {
-  display: grid;
-  gap: 4px;
-  padding: 12px 0;
-  border-top: 1px solid var(--border);
-}
-
-.kv:first-child {
-  border-top: 0;
-  padding-top: 0;
-}
-
-.kv dt {
-  font-weight: 700;
-  font-size: 0.95rem;
-  color: var(--muted);
-}
-
-.kv dd {
-  margin: 0;
-  font-size: 1.05rem;
-}
-
-.form label {
-  display: block;
-  font-weight: 700;
-  margin: 16px 0 6px;
-  font-size: 1rem;
-}
-
-.form label .hint {
-  display: block;
-  font-weight: 400;
-  color: var(--muted);
-  font-size: 0.9rem;
-  margin-top: 2px;
-}
-
-.form input,
-.form select,
-.form textarea {
-  width: 100%;
-  min-height: 56px;
-  border: 2px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 14px;
-  background: var(--surface);
-  font-size: 1.05rem;
-}
-
-.form textarea {
-  min-height: 96px;
-  resize: vertical;
-}
-
-.form input:focus,
-.form select:focus,
-.form textarea:focus {
-  outline: 3px solid var(--primary);
-  outline-offset: 1px;
-  border-color: var(--primary);
-}
-
-.field-error {
-  color: var(--danger);
-  font-size: 0.95rem;
-  margin: 6px 0 0;
-  font-weight: 600;
-}
-
-.form-error {
-  background: #fdecea;
-  border: 2px solid var(--danger);
-  color: var(--danger);
-  border-radius: 12px;
-  padding: 12px 14px;
-  font-weight: 600;
-}
-
-.form-ok {
-  background: var(--green-soft);
-  border: 2px solid var(--green);
-  color: var(--green-dark);
-  border-radius: 12px;
-  padding: 12px 14px;
-  font-weight: 600;
-}
-
-.empty {
-  text-align: center;
-  padding: 28px 16px;
-  color: var(--muted);
-}
-
-.empty p {
-  margin: 8px 0 0;
-}
-
-.bottom-nav {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 0;
-  width: 100%;
-  max-width: 640px;
-  background: var(--surface);
-  border-top: 2px solid var(--border);
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  z-index: 10;
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
-.bottom-nav a {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 4px 8px;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 0.82rem;
-  font-weight: 700;
-  min-height: 64px;
-  position: relative;
-}
-
-.nav-badge {
-  position: absolute;
-  top: 4px;
-  right: calc(50% - 26px);
-  min-width: 22px;
-  height: 22px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--amber);
-  color: #3d2a00;
-  font-size: 0.78rem;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.bottom-nav a[aria-current='page'] {
-  color: var(--primary);
-}
-
-.bottom-nav .icon {
-  width: 26px;
-  height: 26px;
-}
-
-.back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: 0;
-  color: var(--primary);
-  font-weight: 700;
-  font-size: 1rem;
-  padding: 8px 0;
-}
-
-.footer {
-  margin-top: 8px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 0.88rem;
-}
-
-.footer a {
-  color: var(--muted);
-}
-
-.install-banner {
-  background: var(--amber-soft);
-  border: 2px solid var(--amber);
-  border-radius: var(--radius);
-  padding: 14px 16px;
-}
-
-.install-banner p {
-  margin: 0 0 10px;
-  font-weight: 600;
-}
+/* ---------------- Cartão de oferta / produto (§8.3) ---------------------- */
 
 .offer-card {
-  border-left: 6px solid var(--amber);
+  border-left: 6px solid var(--color-tertiary);
 }
 
 .offer-card .validade {
-  color: var(--muted);
-  font-size: 0.92rem;
+  color: var(--color-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
   margin: 6px 0 0;
 }
+
+/* Aviso de expiração: fundo dourado claro, texto escuro, ícone de relógio. */
+.offer-expiry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--color-tertiary-container);
+  color: var(--color-on-tertiary-container);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 20px;
+  margin: 8px 0 0;
+}
+
+.offer-expiry .icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* Carrossel horizontal de ofertas na home (§9.1). */
+.offer-scroll {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  margin: 12px -16px 0;
+  padding: 0 16px 4px;
+}
+
+.offer-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.offer-scroll .offer-card {
+  flex: 0 0 272px;
+  scroll-snap-align: start;
+  margin: 0;
+}
+
+.offer-mini {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.offer-thumb {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-md);
+  flex: none;
+  object-fit: cover;
+  background: var(--color-primary-container);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-primary);
+}
+
+.offer-thumb .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.offer-mini-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.offer-mini-body strong {
+  display: block;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* ---------------- Métricas (§9.11, §9.12) -------------------------------- */
 
 .stat-grid {
   display: grid;
@@ -611,24 +880,32 @@ textarea {
 }
 
 .stat {
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  padding: 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow-1);
 }
 
 .stat .num {
-  font-size: 1.7rem;
+  font-size: 32px;
+  line-height: 36px;
   font-weight: 800;
-  line-height: 1.1;
+  color: var(--color-on-surface);
+  overflow-wrap: anywhere;
 }
 
 .stat .label {
-  color: var(--muted);
-  font-size: 0.92rem;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--color-on-surface-variant);
 }
 
-/* ---------------- Marketplace: catálogo, carrinho, checkout ---------------- */
+/* ---------------- Produto / carrinho (§8.3, §9.4) ------------------------ */
 
 .product-row {
   display: flex;
@@ -647,22 +924,32 @@ textarea {
 
 .product-info .meta {
   margin: 0;
-  color: var(--muted);
-  font-size: 0.92rem;
+  font-size: 14px;
+  line-height: 20px;
 }
 
+/* Preço: Title M 18 px 800, cor do texto principal (§4). */
 .product-price {
   font-weight: 800;
-  font-size: 1.05rem;
-  color: var(--green-dark);
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--color-on-surface);
+}
+
+.product-price s {
+  font-weight: 400;
+  font-size: 15px;
+  color: var(--color-on-surface-variant);
+  margin-right: 8px;
 }
 
 .product-add {
   flex: none;
   width: auto;
-  min-height: 52px;
-  padding: 10px 16px;
-  font-size: 0.98rem;
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .qty-stepper {
@@ -670,38 +957,39 @@ textarea {
   align-items: center;
   gap: 4px;
   flex: none;
-  background: var(--primary-soft);
-  border: 2px solid var(--primary);
-  border-radius: 999px;
-  padding: 4px;
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
 .qty-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
+  width: 32px;
+  height: 32px;
+  border: 1.5px solid var(--color-primary);
   border-radius: 50%;
-  background: var(--primary);
-  color: #fff;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  padding: 0;
 }
 
 .qty-btn:active {
-  background: var(--primary-dark);
+  background: var(--color-primary-container);
 }
 
 .qty-btn .icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 
 .qty-num {
   min-width: 28px;
   text-align: center;
   font-weight: 800;
-  font-size: 1.1rem;
+  font-size: 16px;
+  line-height: 22px;
 }
 
 .cart-line {
@@ -709,7 +997,7 @@ textarea {
   align-items: center;
   gap: 12px;
   padding: 12px 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-outline-variant);
 }
 
 .cart-line:first-child {
@@ -719,7 +1007,9 @@ textarea {
 
 .cart-line-total {
   flex: none;
-  font-size: 1.02rem;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -727,75 +1017,354 @@ textarea {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-top: 2px solid var(--border);
+  border-top: 2px solid var(--color-outline-variant);
   margin-top: 12px;
   padding-top: 12px;
-  font-size: 1.15rem;
+  font-size: 16px;
+  line-height: 22px;
 }
 
+/* Total do pedido: Display M (32 px / 800). */
+.cart-total strong {
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 800;
+}
+
+.cart-subtotal strong {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+/* Formas de pagamento/entrega como cartões selecionáveis (§9.4):
+ * selecionado = borda azul 2 px + fundo azul claro. */
 .pay-fieldset {
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
+  padding: 8px 12px 12px;
   margin: 16px 0 0;
 }
 
 .pay-fieldset legend {
   font-weight: 800;
   padding: 0 6px;
+  font-size: 16px;
+  line-height: 22px;
 }
 
 .pay-option {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 0;
+  padding: 12px;
+  margin: 8px 0 0;
   font-weight: 400;
   cursor: pointer;
+  border: 1.5px solid var(--color-outline);
+  border-radius: var(--radius-md);
+  transition:
+    background-color var(--motion-short) var(--easing-standard),
+    border-color var(--motion-short) var(--easing-standard);
 }
 
-.pay-option + .pay-option {
-  border-top: 1px solid var(--border);
+.pay-option:has(input:checked) {
+  border-color: var(--color-primary);
+  border-width: 2px;
+  background: var(--color-primary-container);
+  padding: 11px;
 }
 
 .pay-option input[type='radio'] {
   width: 24px;
   height: 24px;
   margin: 2px 0 0;
-  accent-color: var(--primary);
+  accent-color: var(--color-primary);
   flex: none;
 }
 
 .pay-option .hint {
   display: block;
   font-weight: 400;
-  color: var(--muted);
-  font-size: 0.9rem;
+  color: var(--color-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
 }
+
+/* ---------------- Formulários (§8.8) ------------------------------------- */
+
+.form label,
+label.form {
+  display: block;
+  font-weight: 700;
+  margin: 16px 0 6px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-on-surface);
+}
+
+.form label .hint,
+label.form .hint {
+  display: block;
+  font-weight: 400;
+  color: var(--color-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+  margin-top: 2px;
+}
+
+.form input,
+.form select,
+.form textarea,
+label.form input,
+label.form select,
+label.form textarea {
+  width: 100%;
+  min-height: 56px;
+  border: 1.5px solid var(--color-outline);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  background: var(--color-surface);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.form textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.form input[type='file'] {
+  min-height: 48px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+
+.form input:focus,
+.form select:focus,
+.form textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  border-width: 2px;
+  box-shadow: 0 0 0 4px rgb(0 123 193 / 0.15);
+}
+
+.form input[aria-invalid='true'],
+.form select[aria-invalid='true'],
+.form textarea[aria-invalid='true'] {
+  border-color: var(--color-error);
+  border-width: 2px;
+}
+
+.field-error {
+  color: var(--color-error);
+  font-size: 14px;
+  line-height: 20px;
+  margin: 6px 0 0;
+  font-weight: 600;
+}
+
+.form-error {
+  background: var(--color-error-container);
+  border: 1.5px solid var(--color-error);
+  color: var(--color-on-error-container);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.form-ok {
+  background: var(--color-secondary-container);
+  border: 1.5px solid var(--color-secondary);
+  color: var(--color-on-secondary-container);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* Aviso de segurança (§8.8): fundo azul-céu claro, texto escuro,
+ * ícone de escudo 20 px. */
+.safety-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--color-info-container);
+  color: var(--color-on-info-container);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font-size: 15px;
+  line-height: 22px;
+  margin-top: 16px;
+}
+
+.safety-note .icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+}
+
+/* Linha de checkbox (som de notificações, termos). */
+.check-row label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  cursor: pointer;
+  margin: 0;
+}
+
+.check-row input[type='checkbox'] {
+  width: 26px;
+  height: 26px;
+  margin: 1px 0 0;
+  flex: none;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+/* ---------------- Switch online/offline do motoboy (§8.14) --------------- */
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.switch {
+  width: 52px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-container-highest);
+  border: 0;
+  position: relative;
+  flex: none;
+  padding: 0;
+  transition: background-color var(--motion-short) var(--easing-standard);
+}
+
+.switch[aria-checked='true'] {
+  background: var(--color-secondary);
+}
+
+.switch-knob {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-on-surface-variant);
+  transition:
+    transform var(--motion-short) var(--easing-standard),
+    background-color var(--motion-short) var(--easing-standard);
+}
+
+.switch[aria-checked='true'] .switch-knob {
+  transform: translateX(20px);
+  background: var(--color-on-primary);
+}
+
+.switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.switch-label {
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--color-on-surface);
+}
+
+.switch-label.online {
+  color: var(--color-secondary-dark);
+}
+
+/* ---------------- Empty state (§8.12) ------------------------------------ */
+
+.empty {
+  text-align: center;
+  padding: 28px 16px;
+}
+
+.empty-icon {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.empty-icon .icon {
+  width: 48px;
+  height: 48px;
+}
+
+.empty strong {
+  display: block;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 800;
+  color: var(--color-on-surface);
+}
+
+.empty p {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-on-surface-variant);
+}
+
+.empty .btn {
+  margin-top: 16px;
+}
+
+/* ---------------- Snackbar / toast (§8.13) ------------------------------- */
 
 .toast {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(104px + env(safe-area-inset-bottom, 0px));
-  max-width: calc(100% - 32px);
-  background: var(--primary-dark);
-  color: #fff;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 12px 20px;
-  box-shadow: var(--shadow-lg);
+  bottom: calc(64px + 16px + env(safe-area-inset-bottom, 0px));
+  width: calc(100% - 32px);
+  max-width: 448px;
+  background: var(--color-on-surface);
+  color: var(--color-surface);
+  font-size: 15px;
+  line-height: 22px;
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-3);
   z-index: 50;
   text-align: center;
 }
 
+.toast-action {
+  color: var(--color-tertiary);
+  font-weight: 700;
+}
+
 /* Indicador de carregamento (estado "Abrindo…" — nunca a tela de
- * "Configuração pendente" quando o back-end está configurado). */
+ * "Configuração pendente" quando o back-end está configurado). O anel
+ * gira em três cores da bandeira (azul, verde, dourado) e sempre
+ * acompanha um texto (§7). */
 .spinner {
   width: 28px;
   height: 28px;
-  border: 3px solid var(--primary-soft);
-  border-top-color: var(--primary);
+  border: 3px solid var(--color-primary-container);
+  border-top-color: var(--color-primary);
+  border-right-color: var(--color-secondary);
+  border-bottom-color: var(--color-tertiary);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -806,11 +1375,623 @@ textarea {
   }
 }
 
+/* ---------------- Navegação inferior (§8.4) ------------------------------ */
+
+.bottom-nav {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 0;
+  width: 100%;
+  max-width: 480px;
+  height: calc(64px + env(safe-area-inset-bottom, 0px));
+  background: var(--color-surface-container);
+  border-top: 1px solid var(--color-outline-variant);
+  box-shadow: var(--shadow-2);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  z-index: 10;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.bottom-nav a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--color-on-surface-variant);
+  text-decoration: none;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  min-height: 64px;
+  position: relative;
+}
+
+/* Indicador pill do M3 atrás do ícone da aba ativa (56×32 px). */
+.nav-icon {
+  width: 56px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bottom-nav a[aria-current='page'] {
+  color: var(--color-primary);
+}
+
+.bottom-nav a[aria-current='page'] .nav-icon {
+  background: var(--color-primary-container);
+}
+
+.bottom-nav .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.nav-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 28px);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-tertiary);
+  color: var(--color-on-tertiary);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: 0;
+  color: var(--color-primary);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 22px;
+  padding: 12px 0;
+  min-height: 48px;
+  align-self: flex-start;
+}
+
+.footer {
+  margin-top: 8px;
+  text-align: center;
+  color: var(--color-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.footer a {
+  color: var(--color-primary);
+}
+
+.install-banner {
+  background: var(--color-tertiary-container);
+  border: 1.5px solid var(--color-tertiary);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  color: var(--color-on-tertiary-container);
+}
+
+.install-banner p {
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+/* ---------------- Página do comércio (§9.3) ------------------------------ */
+
+.biz-hero {
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-1);
+}
+
+.biz-hero-body {
+  padding: 16px;
+}
+
+.biz-hero h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 800;
+  color: var(--color-on-surface);
+}
+
+.biz-hero .meta {
+  margin: 8px 0 0;
+}
+
+.biz-hero .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+/* Barra fixa com total + "Ver carrinho" (§9.3, só quando há itens). */
+.cart-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  width: 100%;
+  max-width: 480px;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-outline-variant);
+  box-shadow: var(--shadow-2);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 9;
+}
+
+.cart-bar .total {
+  flex: 1;
+  min-width: 0;
+}
+
+.cart-bar .total span {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-on-surface-variant);
+}
+
+.cart-bar .total strong {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 800;
+}
+
+.cart-bar .btn {
+  flex: none;
+  width: auto;
+  min-width: 160px;
+}
+
+/* ---------------- Detalhes / kv ------------------------------------------ */
+
+.kv {
+  display: grid;
+  gap: 4px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-outline-variant);
+}
+
+.kv:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.kv dt {
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-on-surface);
+}
+
+.kv dd {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+/* ---------------- Conta (§9.10) ------------------------------------------ */
+
+.profile-head {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 800;
+  flex: none;
+}
+
+/* Divisor "ou" com linhas laterais (§9.10). */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  margin: 16px 0 0;
+  text-align: center;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-outline-variant);
+}
+
+/* ---------------- Avisos -------------------------------------------------- */
+
+/* Cartão de aviso (ex.: MFA do admin ainda não ativado) — atenção. */
+.notice {
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow-1);
+}
+
+.notice-attention {
+  background: var(--color-tertiary-container);
+  color: var(--color-on-tertiary-container);
+  border: 1.5px solid var(--color-tertiary);
+}
+
+.notice-attention .meta {
+  color: var(--color-on-tertiary-container);
+}
+
+/* Aviso de preço atualizado antes de confirmar (§8.3). */
+.price-warning {
+  background: var(--color-tertiary-container);
+  border: 1.5px solid var(--color-tertiary);
+  color: var(--color-on-tertiary-container);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+
+.price-warning .meta {
+  color: var(--color-on-tertiary-container);
+}
+
+/* ---------------- Pedidos (§8.10, §9.5) ---------------------------------- */
+
+/* Código de retirada: 4 dígitos, Display L, em cartão dourado claro
+ * com borda dourada. */
+.pickup-code {
+  background: var(--color-tertiary-container);
+  border: 2px solid var(--color-tertiary);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  text-align: center;
+}
+
+.pickup-code h3 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 800;
+  color: var(--color-on-surface);
+}
+
+.pickup-code .code {
+  margin: 8px 0 0;
+  font-size: 40px;
+  line-height: 44px;
+  font-weight: 800;
+  letter-spacing: 8px;
+  color: var(--color-on-surface);
+}
+
+.pickup-code p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-on-tertiary-container);
+}
+
+/* Linha do tempo do pedido: 5 nós. Concluído = círculo verde com check;
+ * atual = círculo azul com ponto pulsante céu; futuro = círculo cinza. */
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.timeline li {
+  position: relative;
+  padding: 0 0 20px 40px;
+}
+
+.timeline li:last-child {
+  padding-bottom: 0;
+}
+
+.timeline li::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 24px;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-outline-variant);
+}
+
+.timeline li:last-child::before {
+  display: none;
+}
+
+.timeline li.done::before {
+  background: var(--color-secondary);
+}
+
+.timeline-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface-container-highest);
+  border: 2px solid var(--color-outline);
+  color: var(--color-on-primary);
+}
+
+.timeline-dot .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.timeline li.done .timeline-dot {
+  background: var(--color-secondary);
+  border-color: var(--color-secondary);
+}
+
+.timeline li.current .timeline-dot {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.timeline-dot .pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-sky);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.timeline-label {
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--color-on-surface);
+}
+
+.timeline li.todo .timeline-label {
+  color: var(--color-on-surface-variant);
+  font-weight: 400;
+}
+
+.timeline-time {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-on-surface-variant);
+}
+
+.timeline-note {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-error);
+  font-weight: 600;
+}
+
+/* Histórico detalhado (log com data/hora) abaixo da linha do tempo. */
+.history-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--color-outline-variant);
+}
+
+.history-list li {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-on-surface-variant);
+  margin-bottom: 8px;
+}
+
+.history-list li strong {
+  color: var(--color-on-surface);
+}
+
+/* Total do pedido na lista: Display M. */
+.order-total strong {
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 800;
+}
+
+/* ---------------- Cupom (§9.6) ------------------------------------------- */
+
+/* Cartão de cupom: borda tracejada dourada, código em Title M. */
+.coupon-card {
+  border: 2px dashed var(--color-tertiary);
+}
+
+.coupon-code {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+/* ---------------- FAQ / ajuda (§8.15) ------------------------------------ */
+
+.faq summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+  list-style: none;
+  color: var(--color-on-surface);
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-arrow {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--color-on-surface-variant);
+  transition: transform var(--motion-medium) var(--easing-standard);
+}
+
+.faq[open] .faq-arrow {
+  transform: rotate(180deg);
+}
+
+.faq-answer {
+  margin: 8px 0 0;
+  padding-bottom: 16px;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--color-on-surface-variant);
+  white-space: pre-wrap;
+}
+
+/* ---------------- Painel do motoboy (§8.14, §9.8) ------------------------ */
+
+/* Cartão de ganhos: fundo azul, ganhos em Display L branco. */
+.earnings-card {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-2);
+}
+
+.earnings-card .label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.8);
+}
+
+.earnings-card .num {
+  font-size: 40px;
+  line-height: 44px;
+  font-weight: 800;
+  color: var(--color-on-primary);
+}
+
+.earnings-card .sub {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: rgb(255 255 255 / 0.8);
+}
+
+/* ---------------- Painel do comerciante (§9.11) -------------------------- */
+
+/* Cartão de resumo azul: pedidos hoje + faturamento hoje. */
+.summary-card {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-2);
+}
+
+.summary-card .name {
+  margin: 0;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 800;
+  color: var(--color-on-primary);
+}
+
+.summary-card .status-line {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgb(255 255 255 / 0.8);
+}
+
+.summary-card .stats {
+  display: flex;
+  gap: 24px;
+  margin-top: 16px;
+}
+
+.summary-card .stat-num {
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 800;
+  color: var(--color-on-primary);
+}
+
+.summary-card .stat-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.8);
+}
+
+/* ---------------- Movimento (§7) ----------------------------------------- */
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .spinner {
+
+  .dot,
+  .timeline-dot .pulse-dot {
     animation: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .card,
+  .biz-card {
+    border-color: var(--color-outline);
+  }
+
+  .meta,
+  .section-sub {
+    color: var(--color-on-surface);
   }
 }
