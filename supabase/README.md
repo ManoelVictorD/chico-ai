@@ -259,10 +259,10 @@ supabase functions deploy mp-refund
 - `create-mp-preference`: recebe `{ order_id, origin }` do app (com o
   JWT do usuário), valida que o pedido é do chamador, está `enviado` e
   é `cartao_online`, lê o access token do Vault com service_role, cria
-  a preferência no Mercado Pago (itens do snapshot do pedido + taxa de
-  entrega como item, total = total do banco) e devolve o `init_point`.
-  Idempotente: se o pedido já tem preferência, devolve a mesma.
-  Rate limiting: 10/min por usuário.
+  a order no Mercado Pago (Orders API; itens do snapshot do pedido + taxa de
+  entrega como item, total = total do banco) e devolve o `init_point`
+  (checkout_url da order). Idempotente: se o pedido já tem order,
+  devolve a mesma. Rate limiting: 10/min por usuário.
 - `mp-webhook`: recebe a notificação do Mercado Pago, valida a
   assinatura (`x-signature`, HMAC-SHA256) contra os segredos de todos
   os comércios com MP ativo, busca o pagamento na API do MP com o

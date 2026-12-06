@@ -156,7 +156,7 @@ erDiagram
 
 | Função | O que faz | Segurança |
 |---|---|---|
-| `create-mp-preference` | Checkout do cartão online: cria a preferência do MP com o total DO BANCO; idempotente; retry com backoff; CORS restrito ao app. | Dono do pedido; token do comerciante no Vault (service_role). |
+| `create-mp-preference` | Checkout do cartão online: cria a order do MP (Orders API) com o total DO BANCO; idempotente; retry com backoff; CORS restrito ao app. | Dono do pedido; token do comerciante no Vault (service_role). |
 | `mp-webhook` | Confirma o pagamento do pedido (HMAC-SHA256 por comerciante); idempotente; falha transitória → 500 (o MP reenvia); retry com backoff. | Assinatura HMAC por comerciante (Vault). |
 | `create-mp-subscription` | Cria a assinatura mensal (plano R$ 29/mês, criado uma vez e reutilizado; preapproval `pending` → init_point para o comerciante autorizar). | Dono do comércio/admin; token da Armadaine em segredo (MP_ACCESS_TOKEN). |
 | `mp-subscription-webhook` | Recebe autorização/pagamentos da assinatura e atualiza plano_status/plano_ate (ativo/inadimplente/cancelado); registra em subscription_events; falha transitória → 500. | Assinatura HMAC com o segredo da Armadaine (MP_WEBHOOK_SECRET). |
@@ -191,8 +191,8 @@ pedido confirmado
 Pix: o app gera o BR Code/CRC16 com a chave do comércio (o pagamento vai
   direto ao comerciante). Na entrega: dinheiro ou cartão na entrega.
 Cartão online: place_order (cartao_online) → Edge Function create-mp-preference
-  (lê o access token do Vault com service_role, cria a preferência no MP,
-  devolve o init_point; idempotente) → cliente paga no MP → mp-webhook
+  (lê o access token do Vault com service_role, cria a order no MP
+  (Orders API), devolve o checkout_url; idempotente) → cliente paga no MP → mp-webhook
   (valida a assinatura HMAC-SHA256 contra o segredo do comerciante no Vault,
   busca o pagamento, atualiza o pedido para 'confirmado'; idempotente).
 Nenhum dado de cartão toca o nosso banco — só o PSP (Mercado Pago).

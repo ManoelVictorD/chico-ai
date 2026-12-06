@@ -2,6 +2,26 @@
 // Recebe as notificações do Mercado Pago (pagamento criado/atualizado) e
 // confirma o pedido no Supabase.
 //
+// MIGRAÇÃO (2026-12-06 — Checkout Pro via Orders API): o checkout agora
+// cria uma ORDER (não mais uma preferência). As notificações da order
+// chegam no tópico `orders` (evento "Order (Mercado Pago)" no painel) e
+// as do pagamento, no tópico `payment`. Os dois são tratados aqui:
+//   - `orders`: data.id = id da order → GET /v1/orders/{id} → lê o
+//     external_reference (id do pedido Chico Aí) e o pagamento em
+//     transactions.payments[] → busca o pagamento em /v1/payments/{id}
+//     para o status canônico (approved/pending/rejected...) e atualiza
+//     o pedido. Order criada sem pagamento ainda → 200 sem atualizar.
+//   - `payment`: como antes — GET /v1/payments/{id}.
+//   - `merchant_order`: legado (preferências antigas) — mantido.
+// IMPORTANTE: a Orders API NÃO usa `notification_url` na criação da
+// order. A URL deste webhook precisa estar configurada no painel do
+// Mercado Pago (Suas integrações → aplicação → Webhooks → Configurar
+// notificações), com os eventos "Order (Mercado Pago)" e "Payments"
+// ativados (Teste e Produção), apontando para
+//   https://cwxqpvwrzsqqgekzwkwl.supabase.co/functions/v1/mp-webhook
+// O segredo de assinatura é o da aplicação (o mesmo que o comerciante
+// cadastra no Vault).
+//
 // COMO FUNCIONA (multi-comerciante):
 // Cada comerciante tem a SUA conta do Mercado Pago (access token + segredo
 // do webhook próprios, guardados no Vault e referenciados no comércio).
@@ -107,6 +127,15 @@ interface BusinessMpRow {
   mp_webhook_secret_vault_id: string | null;
 }
 
+interface ResolvedPayment {
+  /** Id do pagamento no Mercado Pago (para mp_payment_id). */
+  payment_id: string;
+  /** Status canônico do pagamento (approved/pending/rejected...). */
+  status: string;
+  /** Id do pedido Chico Aí (external_reference). */
+  external_reference: string;
+}
+
 Deno.serve(async (req) => {
   try {
     if (req.method !== 'POST') {
@@ -135,19 +164,21 @@ Deno.serve(async (req) => {
       });
     }
 
-    // 1. Identifica o pagamento na notificação (formato novo e antigo).
+    // 1. Identifica o recurso na notificação (formato novo e antigo).
     const url = new URL(req.url);
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
     const data = (body.data ?? {}) as Record<string, unknown>;
-    const paymentId = String(data.id ?? url.searchParams.get('id') ?? '');
+    const resourceId = String(data.id ?? url.searchParams.get('id') ?? '');
     const type = String(body.type ?? url.searchParams.get('topic') ?? '');
-    if (!paymentId || (type !== 'payment' && type !== 'merchant_order')) {
+    if (!resourceId || (type !== 'orders' && type !== 'payment' && type !== 'merchant_order')) {
       // Notificação que não é de pagamento (ex.: teste de webhook do MP).
       return new Response('ok', { status: 200 });
     }
 
     // 2. Valida a assinatura contra os segredos de todos os comércios
     //    com MP ativo — o dono do pagamento é quem assina certo.
+    //    O manifesto usa data.id da notificação (id da order, do pagamento
+    //    ou do merchant_order, conforme o tópico) — igual para os três.
     const xSignature = req.headers.get('x-signature') ?? '';
     const xRequestId = req.headers.get('x-request-id') ?? '';
     const { data: businesses } = await admin
@@ -158,13 +189,13 @@ Deno.serve(async (req) => {
       .not('mp_webhook_secret_vault_id', 'is', null);
     const candidates = (businesses ?? []) as BusinessMpRow[];
 
-    const owner = await findSignatureOwner(admin, candidates, paymentId, xRequestId, xSignature);
+    const owner = await findSignatureOwner(admin, candidates, resourceId, xRequestId, xSignature);
     if (!owner) {
       console.error('mp-webhook: assinatura inválida ou comerciante não encontrado.');
       return new Response('Unauthorized', { status: 401 });
     }
 
-    // 3. Lê o access token do dono e busca o pagamento na API do MP.
+    // 3. Lê o access token do dono e resolve a notificação até o pagamento.
     const { data: tokenRow } = await admin
       .from('vault.decrypted_secrets')
       .select('decrypted_secret')
@@ -174,9 +205,9 @@ Deno.serve(async (req) => {
     if (!accessToken) {
       return new Response('ok', { status: 200 });
     }
-    let payment: { status?: string; external_reference?: string } | null;
+    let payment: ResolvedPayment | null;
     try {
-      payment = await fetchPayment(accessToken, paymentId, type);
+      payment = await resolvePayment(accessToken, resourceId, type);
     } catch (err) {
       // Falha TRANSITÓRIA ao buscar no Mercado Pago → 500 (o MP reenvia).
       console.error('mp-webhook: falha transitória no Mercado Pago:', err);
@@ -185,8 +216,9 @@ Deno.serve(async (req) => {
     if (!payment) {
       return new Response('ok', { status: 200 });
     }
-    const orderId = String(payment.external_reference ?? '');
-    const mpStatus = String(payment.status ?? '');
+    const orderId = payment.external_reference;
+    const mpStatus = payment.status;
+    const paymentId = payment.payment_id;
     if (!orderId) {
       return new Response('ok', { status: 200 });
     }
@@ -223,21 +255,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Busca o pagamento (ou o merchant_order) na API do Mercado Pago. */
-async function fetchPayment(
-  accessToken: string,
-  paymentId: string,
-  type: string,
-): Promise<{ status?: string; external_reference?: string } | null> {
-  const endpoint = type === 'merchant_order'
-    ? `https://api.mercadopago.com/merchant_orders/${paymentId}`
-    : `https://api.mercadopago.com/v1/payments/${paymentId}`;
-  // Retry com backoff: 5xx/rede é transitório (throw → o chamador devolve
-  // 500 e o Mercado Pago reenvia); 404 é permanente (null → 200, sem reenvio).
+/** GET no Mercado Pago com retry: 5xx/rede é transitório (throw → o
+ *  chamador devolve 500 e o Mercado Pago reenvia); 404 e outros 4xx são
+ *  permanentes (null → 200, sem reenvio). */
+async function mpGet(accessToken: string, url: string): Promise<Record<string, unknown> | null> {
   let lastError: unknown = null;
   for (let i = 0; i < 3; i++) {
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch(url, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (res.status === 404) return null;
@@ -246,25 +271,70 @@ async function fetchPayment(
         continue;
       }
       if (!res.ok) return null;
-      const data = await res.json() as Record<string, unknown>;
-      if (type === 'merchant_order') {
-        const payments = (data.payments ?? []) as { status?: string; id?: number }[];
-        const paid = payments.find((p) => p.status === 'approved') ?? payments[0];
-        return {
-          status: paid?.status,
-          external_reference: String(data.external_reference ?? ''),
-        };
-      }
-      return {
-        status: String(data.status ?? ''),
-        external_reference: String(data.external_reference ?? ''),
-      };
+      return await res.json() as Record<string, unknown>;
     } catch (err) {
       lastError = err;
       if (i < 2) await sleep(500 * 2 ** i);
     }
   }
-  throw lastError ?? new Error('Falha ao buscar o pagamento no Mercado Pago.');
+  throw lastError ?? new Error('Falha ao buscar no Mercado Pago.');
+}
+
+/** Resolve a notificação até o pagamento (status canônico + id do pedido).
+ *  - `orders`: data.id é o id da ORDER → GET /v1/orders/{id} → lê o
+ *    external_reference e o pagamento em transactions.payments[] →
+ *    GET /v1/payments/{id} para o status canônico (o status da order usa
+ *    outro vocabulário — "processed" — e o resto do sistema usa o status
+ *    do pagamento: approved/pending/rejected...). Order sem pagamento
+ *    ainda (só criada) → null (200, sem atualizar).
+ *  - `payment`: data.id é o id do pagamento → GET /v1/payments/{id}.
+ *  - `merchant_order`: legado — GET /merchant_orders/{id}. */
+async function resolvePayment(
+  accessToken: string,
+  resourceId: string,
+  type: string,
+): Promise<ResolvedPayment | null> {
+  if (type === 'orders') {
+    const order = await mpGet(accessToken, `https://api.mercadopago.com/v1/orders/${encodeURIComponent(resourceId)}`);
+    if (!order) return null;
+    const externalReference = String(order.external_reference ?? '');
+    const transactions = (order.transactions ?? {}) as Record<string, unknown>;
+    const payments = (transactions.payments ?? []) as { id?: string; status?: string; status_detail?: string }[];
+    if (payments.length === 0) return null;
+    // Prefere o pagamento acreditado; senão, a tentativa mais recente.
+    const chosen = payments.find((p) => p.status_detail === 'accredited')
+      ?? payments.find((p) => p.status === 'processed')
+      ?? payments[payments.length - 1];
+    const paymentId = String(chosen?.id ?? '');
+    if (!paymentId) return null;
+    const pay = await mpGet(accessToken, `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`);
+    if (!pay) return null;
+    return {
+      payment_id: paymentId,
+      status: String(pay.status ?? ''),
+      external_reference: externalReference || String(pay.external_reference ?? ''),
+    };
+  }
+  if (type === 'merchant_order') {
+    const data = await mpGet(accessToken, `https://api.mercadopago.com/merchant_orders/${encodeURIComponent(resourceId)}`);
+    if (!data) return null;
+    const payments = (data.payments ?? []) as { status?: string; id?: number }[];
+    const paid = payments.find((p) => p.status === 'approved') ?? payments[0];
+    if (!paid?.id) return null;
+    return {
+      payment_id: String(paid.id),
+      status: String(paid.status ?? ''),
+      external_reference: String(data.external_reference ?? ''),
+    };
+  }
+  // payment
+  const pay = await mpGet(accessToken, `https://api.mercadopago.com/v1/payments/${encodeURIComponent(resourceId)}`);
+  if (!pay) return null;
+  return {
+    payment_id: resourceId,
+    status: String(pay.status ?? ''),
+    external_reference: String(pay.external_reference ?? ''),
+  };
 }
 
 /** Acha o comerciante cuja assinatura do webhook é válida.
@@ -273,7 +343,7 @@ async function fetchPayment(
 async function findSignatureOwner(
   admin: SupabaseClient,
   candidates: BusinessMpRow[],
-  paymentId: string,
+  resourceId: string,
   xRequestId: string,
   xSignature: string,
 ): Promise<BusinessMpRow | null> {
@@ -286,7 +356,7 @@ async function findSignatureOwner(
   const ts = parts.ts;
   const v1 = parts.v1;
   if (!ts || !v1) return null;
-  const manifest = `id:${paymentId};request-id:${xRequestId};ts:${ts};`;
+  const manifest = `id:${resourceId};request-id:${xRequestId};ts:${ts};`;
 
   for (const b of candidates) {
     if (!b.mp_webhook_secret_vault_id) continue;

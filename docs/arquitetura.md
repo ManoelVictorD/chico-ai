@@ -119,7 +119,7 @@ O ERD completo (Mermaid) e o detalhe de cada tabela estão em
 
 | Função | O que faz |
 |---|---|
-| `create-mp-preference` | Cria a preferência de checkout do Mercado Pago (cartão online). Lê o access token do comerciante no Vault (service_role). Idempotente (devolve a preferência existente). Retry com backoff. CORS restrito à origem do app. Rate limiting: 10/min por usuário. |
+| `create-mp-preference` | Cria a order de checkout do Mercado Pago — Orders API (cartão online). Lê o access token do comerciante no Vault (service_role). Idempotente (devolve a order existente). Retry com backoff. CORS restrito à origem do app. Rate limiting: 10/min por usuário. |
 | `mp-webhook` | Recebe as notificações do MP, valida o `x-signature` (HMAC-SHA256) contra os segredos de todos os comércios, busca o pagamento (retry), atualiza o pedido. Idempotente. Erro transitório → HTTP 500 (o MP reenvia); permanente → 200. Rate limiting: 120/min por IP. Allowlist de IP opcional (`MP_WEBHOOK_IP_ALLOWLIST`). |
 | `create-mp-subscription` | Cria a assinatura mensal (R$ 29) — o plano (1×) + a preapproval do comerciante (init_point para ele autorizar: cartão ou Pix Automático). Idempotente. Rate limiting: 5/min por usuário. |
 | `mp-subscription-webhook` | Recebe as notificações de assinatura do MP (valida HMAC), atualiza `plano_status`/`plano_ate` do comércio e registra em `subscription_events`. Rate limiting: 120/min por IP. Allowlist de IP opcional (`MP_SUBSCRIPTION_WEBHOOK_IP_ALLOWLIST`). |

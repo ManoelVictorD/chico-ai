@@ -8,10 +8,12 @@
 //    fica no Vault do Supabase e NUNCA vem para o cliente.
 // 2. No checkout, o cliente escolhe "Cartão online (Mercado Pago)".
 //    O pedido é criado no Supabase (total calculado no servidor).
-// 3. O app chama a Edge Function `create-mp-preference`, que cria a
-//    preferência no Mercado Pago com o access token do comerciante e
-//    devolve a URL de checkout (init_point). O cliente é redirecionado
-//    para o Mercado Pago e paga lá (cartão, sem o app tocar no cartão).
+// 3. O app chama a Edge Function `create-mp-preference`, que cria a ORDER
+//    no Mercado Pago (Orders API — Checkout Pro via Orders) com o access
+//    token do comerciante e devolve a URL de checkout (checkout_url). O
+//    cliente é redirecionado para o Mercado Pago e paga lá (cartão, sem o
+//    app tocar no cartão). O nome da função e o campo `init_point` foram
+//    mantidos por compatibilidade — o valor agora é o checkout_url da order.
 // 4. O Mercado Pago avisa o webhook (`mp-webhook`), que confirma o
 //    pagamento e atualiza o pedido para "confirmado".
 //
@@ -79,14 +81,14 @@ export function mpIndisponivelMotivo(business: Business): string | null {
 }
 
 export interface MpCheckoutResult {
-  /** URL do checkout do Mercado Pago (init_point) — redirecionar o cliente. */
+  /** URL do checkout do Mercado Pago (checkout_url da order) — redirecionar o cliente. */
   init_point: string;
-  /** Id da preferência criada (para acompanhar). */
+  /** Id da order criada no Mercado Pago (para acompanhar). */
   preference_id: string;
 }
 
-/** Cria a preferência de checkout no Mercado Pago (via Edge Function) e
- *  devolve a URL para onde o cliente deve ser redirecionado. O pedido já
+/** Cria a order de checkout no Mercado Pago (Orders API, via Edge Function)
+ *  e devolve a URL para onde o cliente deve ser redirecionado. O pedido já
  *  precisa existir (criado pelo placeOrder com pagamento='cartao_online'). */
 export async function createMercadoPagoCheckout(order: Order): Promise<MpCheckoutResult> {
   const client = getSupabase();

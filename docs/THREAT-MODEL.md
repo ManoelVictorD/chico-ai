@@ -17,7 +17,7 @@ pessoas — nenhuma brecha é aceitável.
 | Webhook falso do Mercado Pago (pagamento inventado) | `mp-webhook` valida a assinatura `x-signature` (HMAC-SHA256 com o segredo do webhook do comerciante) antes de qualquer atualização; sem assinatura válida → 401. O pagamento é buscado na API do MP com o access token do dono — o pedido só vira "confirmado" com o pagamento real aprovado. |
 | Reembolso duplicado ou sem consentimento | `mp-refund` só executa com os dois consentimentos registrados (`devolucao_status='pendente'`) e só pelo dono do comércio ou admin; valor server-side (o do item); idempotente em duas camadas (`devolucao_mp_refund_id` gravado + `X-Idempotency-Key` por reclamação no MP). |
 | Rajada de chamadas às Edge Functions (abuso/DoS) | Rate limiting em nível de aplicação (migração 014): contador por chave + janela de 60 s no banco; excedeu → 429 com `Retry-After`. Limites por função em `supabase/functions/*/index.ts`. |
-| Cliente criando preferência de checkout em pedido de outro | `create-mp-preference` valida o JWT e exige `customer_id = auth.uid()`; o total cobrado é o total do banco (nunca o do cliente). |
+| Cliente criando order de checkout em pedido de outro | `create-mp-preference` valida o JWT e exige `customer_id = auth.uid()`; o total cobrado é o total do banco (nunca o do cliente). |
 | XSS (dado de comerciante renderizado no app) | React escapa a saída por padrão; CSP (`default-src 'self'`, sem scripts inline); sem `dangerouslySetInnerHTML` em lugar nenhum. |
 | CSRF | Auth por token no header `Authorization` (sem cookie de auth); `form-action 'self'` no CSP. |
 | Injeção de SQL | Queries parametrizadas / ORM (Supabase JS) no cliente; funções PL/pgSQL com parâmetros; `search_path` fixo nas funções SECURITY DEFINER. |

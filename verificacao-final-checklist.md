@@ -146,9 +146,9 @@ Para cada item: PASS/FAIL + evidência (arquivo, commit, teste, captura do app n
 ## 22. Segurança em pagamentos (MP = banco)
 - [ ] Credenciais MP SÓ no Vault/segredos do Supabase (nunca no código/cliente/logs)
 - [ ] HMAC-SHA256 no webhook (assinatura inválida rejeitada)
-- [ ] NUNCA armazenar dados de cartão (só preference/payment ID + status)
+- [ ] NUNCA armazenar dados de cartão (só order/payment ID + status)
 - [ ] TODOS os valores (totais, descontos, cupons, promoções, reembolsos consensuais) calculados/validados NO SERVIDOR
-- [ ] Idempotência no webhook (nunca processar 2×) e na criação de preference/pagamento (nunca cobrar 2×)
+- [ ] Idempotência no webhook (nunca processar 2×) e na criação de order/pagamento (nunca cobrar 2×)
 - [ ] Token de acesso MP do comerciante é segredo dele (por comerciante, RLS + Vault)
 
 ## 23. Sons de notificação

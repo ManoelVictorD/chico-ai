@@ -1,6 +1,29 @@
 // Edge Function: create-mp-preference
-// Cria a preferência de checkout do Mercado Pago para um pedido com
-// pagamento='cartao_online' e devolve o init_point (URL de pagamento).
+// Cria a ORDER de checkout do Mercado Pago (Orders API — Checkout Pro via
+// Orders) para um pedido com pagamento='cartao_online' e devolve o
+// checkout_url (URL de pagamento) para redirecionar o comprador.
+//
+// MIGRAÇÃO (2026-12-06): a API de Preferências é LEGADO — o Mercado Pago
+// confirma que ela continua suportada, mas as novas funcionalidades só
+// chegam na Orders API e integrações novas devem usar Orders. Esta função
+// foi reescrita de POST /checkout/preferences para POST /v1/orders.
+// O NOME da função e o CONTRATO de resposta foram mantidos de propósito
+// ({ init_point, preference_id }) para o frontend não mudar:
+//   - init_point = checkout_url da order (para onde o cliente é redirecionado)
+//   - preference_id = id da order no Mercado Pago (ex.: ORD...)
+// As colunas do pedido também foram mantidas (sem migração de banco):
+//   - mp_preference_id guarda o ID DA ORDER (não mais o id da preferência)
+//   - mp_init_point guarda o checkout_url da order
+//
+// NOTIFICAÇÕES (importante): a Orders API NÃO usa `notification_url` na
+// criação da order. O webhook precisa estar configurado no painel do
+// Mercado Pago (Suas integrações → aplicação → Webhooks → Configurar
+// notificações), com a URL
+//   https://cwxqpvwrzsqqgekzwkwl.supabase.co/functions/v1/mp-webhook
+// e os eventos "Order (Mercado Pago)" (tópico `orders`) e "Payments"
+// (tópico `payment`) ativados, em Teste e em Produção. Sem isso o
+// mp-webhook não recebe as atualizações da order. O segredo de assinatura
+// é o da aplicação (o mesmo que o comerciante cadastra no Vault).
 //
 // SEGURANÇA:
 // - Só o DONO do pedido pode chamar (JWT do usuário; customer_id = auth.uid()).
@@ -9,9 +32,11 @@
 //   com service_role — NUNCA vai para o cliente e nunca é logado.
 // - O total cobrado é o total DO BANCO (order.total_centavos), nunca o
 //   que o cliente envia. Os itens vêm do snapshot do pedido.
-// - Idempotente: se o pedido já tem preferência, devolve a mesma (o cliente
+// - Idempotente: se o pedido já tem order, devolve a mesma (o cliente
 //   pode ter fechado a aba do Mercado Pago e precisa reabrir o pagamento).
-//
+//   A chamada ao MP usa X-Idempotency-Key determinística por pedido
+//   ("mp-order:<order_id>") — um retry depois de um timeout devolve a
+//   mesma order em vez de criar uma duplicata.
 // - Retry com backoff nas chamadas ao Mercado Pago (resiliência): uma
 //   falha transitória (rede, 5xx) não derruba o checkout — tenta de novo.
 // - CORS restrito à origem do app (não '*').
@@ -98,6 +123,13 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Centavos → string de reais com 2 casas ("123.45"). A Orders API exige
+ *  total_amount e unit_price como string; como todos os valores são
+ *  centavos inteiros, a soma dos itens bate exatamente com o total. */
+function reaisString(centavos: number): string {
+  return (centavos / 100).toFixed(2);
+}
+
 interface OrderRow {
   id: string;
   business_id: string;
@@ -141,7 +173,7 @@ Deno.serve(async (req) => {
     }
 
     // Rate limiting por usuário (antes de qualquer trabalho pesado).
-    const { allowed, retryAfter } = await checkRateLimit(admin, `pref:${user.id}`);
+    const { allowed, retryAfter } = await checkRateLimit(admin, `mp-order:${user.id}`);
     if (!allowed) {
       return json(
         { error: 'Muitas tentativas. Aguarde um minuto e tente de novo.' },
@@ -182,7 +214,7 @@ Deno.serve(async (req) => {
     if (o.status !== 'enviado') {
       return json({ error: 'Este pedido já foi processado.' }, 400, headers);
     }
-    // Idempotência: preferência já criada → devolve a mesma.
+    // Idempotência: order já criada → devolve a mesma.
     if (o.mp_preference_id && o.mp_init_point) {
       return json({ init_point: o.mp_init_point, preference_id: o.mp_preference_id }, 200, headers);
     }
@@ -212,70 +244,75 @@ Deno.serve(async (req) => {
       return json({ error: 'O Mercado Pago deste comércio ainda não foi ativado pelo administrador.' }, 400, headers);
     }
 
-    // 5. Monta os itens da preferência a partir do snapshot do pedido.
-    //    O total do Mercado Pago precisa bater com o total do pedido: a
+    // 5. Monta os itens da order a partir do snapshot do pedido.
+    //    O total da order precisa bater com o total do pedido: a
     //    diferença (taxa de entrega) entra como item próprio.
     const items = o.itens.map((it) => ({
-      id: it.product_id,
+      external_code: it.product_id.slice(0, 100),
       title: it.nome.slice(0, 100),
       quantity: it.quantidade,
-      unit_price: it.preco_centavos / 100,
-      currency_id: 'BRL',
+      unit_price: reaisString(it.preco_centavos),
     }));
     const subtotalCentavos = o.itens.reduce((acc, it) => acc + it.preco_centavos * it.quantidade, 0);
     const taxaEntregaCentavos = o.total_centavos - subtotalCentavos;
     if (taxaEntregaCentavos > 0) {
       items.push({
-        id: 'taxa_entrega',
+        external_code: 'taxa_entrega',
         title: 'Taxa de entrega',
         quantity: 1,
-        unit_price: taxaEntregaCentavos / 100,
-        currency_id: 'BRL',
+        unit_price: reaisString(taxaEntregaCentavos),
       });
     }
 
-    const preference = {
-      items,
-      payer: {
-        name: (o.nome_cliente ?? 'Cliente Chico Aí').slice(0, 100),
-        email: user.email ?? undefined,
-      },
-      back_urls: {
-        success: `${origin}/#/pedidos?mp=aprovado`,
-        failure: `${origin}/#/pedidos?mp=recusado`,
-        pending: `${origin}/#/pedidos?mp=pendente`,
-      },
-      auto_return: 'approved',
-      notification_url: `${supabaseUrl}/functions/v1/mp-webhook`,
+    // 6. Cria a order (Checkout Pro via Orders API).
+    //    X-Idempotency-Key determinística por pedido: um retry depois de
+    //    um timeout devolve a mesma order em vez de criar uma duplicata.
+    const mpOrder = {
+      type: 'online',
+      processing_mode: 'manual',
+      total_amount: reaisString(o.total_centavos),
       external_reference: o.id,
-      statement_descriptor: 'CHICO AI',
+      description: `Chico Aí — Pedido ${o.id.slice(0, 8)}`,
+      ...(user.email ? { payer: { email: user.email } } : {}),
+      items,
+      config: {
+        statement_descriptor: 'CHICO AI',
+        online: {
+          success_url: `${origin}/#/pedidos?mp=aprovado`,
+          failure_url: `${origin}/#/pedidos?mp=recusado`,
+          pending_url: `${origin}/#/pedidos?mp=pendente`,
+          auto_return: 'approved',
+        },
+      },
     };
 
-    const mpRes = await fetchWithRetry('https://api.mercadopago.com/checkout/preferences', {
+    const mpRes = await fetchWithRetry('https://api.mercadopago.com/v1/orders', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${accessToken}`,
+        'X-Idempotency-Key': `mp-order:${o.id}`,
       },
-      body: JSON.stringify(preference),
+      body: JSON.stringify(mpOrder),
     });
     if (!mpRes.ok) {
       const detail = await mpRes.text();
-      console.error('Mercado Pago recusou a preferência:', mpRes.status, detail.slice(0, 300));
+      console.error('Mercado Pago recusou a order:', mpRes.status, detail.slice(0, 300));
       return json({ error: 'O Mercado Pago recusou o checkout. Confira a configuração do comércio e tente de novo.' }, 502, headers);
     }
-    const mpData = await mpRes.json() as { id: string; init_point: string };
-    if (!mpData.id || !mpData.init_point) {
+    const mpData = await mpRes.json() as { id: string; checkout_url: string };
+    if (!mpData.id || !mpData.checkout_url) {
       return json({ error: 'O Mercado Pago não devolveu o link de pagamento.' }, 502, headers);
     }
 
-    // 6. Grava a preferência no pedido (para acompanhar e reabrir).
+    // 7. Grava a order no pedido (para acompanhar e reabrir).
+    //    mp_preference_id guarda o ID DA ORDER; mp_init_point, o checkout_url.
     await admin
       .from('orders')
-      .update({ mp_preference_id: mpData.id, mp_init_point: mpData.init_point })
+      .update({ mp_preference_id: mpData.id, mp_init_point: mpData.checkout_url })
       .eq('id', o.id);
 
-    return json({ init_point: mpData.init_point, preference_id: mpData.id }, 200, headers);
+    return json({ init_point: mpData.checkout_url, preference_id: mpData.id }, 200, headers);
   } catch (err) {
     console.error('create-mp-preference falhou:', err);
     return json({ error: 'Não foi possível abrir o pagamento com cartão.' }, 500, headers);
