@@ -1,0 +1,43 @@
+# Dependências
+node_modules/
+.pnp
+.pnp.*
+
+# Build
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Testes / cobertura
+coverage/
+.nyc_output/
+
+# Env / segredos — NUNCA versionar
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Uploads do usuário (dados carregados no navegador, não versionados)
+uploads/

@@ -1,0 +1,58 @@
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+export default defineConfig({
+  base: '/chico-ai/',
+  plugins: [
+    react(),
+    VitePWA({
+      includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'],
+      manifest: {
+        background_color: '#FAF7F2',
+        description:
+          'Todos os comércios de Francisco Dumont/MG num só lugar. Ache padaria, mercado, farmácia e mais, e chame no WhatsApp.',
+        display: 'standalone',
+        icons: [
+          {
+            purpose: 'any',
+            sizes: '192x192',
+            src: 'icons/icon-192.png',
+            type: 'image/png',
+          },
+          {
+            purpose: 'any',
+            sizes: '512x512',
+            src: 'icons/icon-512.png',
+            type: 'image/png',
+          },
+          {
+            purpose: 'maskable',
+            sizes: '512x512',
+            src: 'icons/maskable-512.png',
+            type: 'image/png',
+          },
+        ],
+        lang: 'pt-BR',
+        name: 'Chico Aí — Comércio de Francisco Dumont',
+        short_name: 'Chico Aí',
+        start_url: '/chico-ai/',
+        theme_color: '#14532d',
+      },
+      registerType: 'autoUpdate',
+      workbox: {
+        // O diretório (seed + dados) é pequeno e tem que abrir sem sinal:
+        // o app shell e os dados ficam em cache na primeira visita.
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // Sem navegação offline para rotas desconhecidas: o app é uma SPA
+        // com hash routing, então o index.html cobre todas as telas.
+        navigateFallback: 'index.html',
+      },
+    }),
+  ],
+  test: {
+    environment: 'jsdom',
+    include: ['tests/**/*.test.{ts,tsx}'],
+    setupFiles: ['tests/setup.ts'],
+  },
+});

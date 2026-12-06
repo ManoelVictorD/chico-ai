@@ -1,0 +1,510 @@
+// Chico Aí — shell do app: roteamento por hash (#/), carregamento dos dados,
+// carrinho (persistido no aparelho), navegação inferior e rodapé.
+// Rotas: #/ (início) · #/categoria/:id · #/negocio/:id · #/ofertas ·
+// #/favoritos · #/carrinho · #/pedidos · #/comerciante (cadastro) ·
+// #/painel (comerciante) · #/admin · #/conta · #/privacidade.
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { repo } from './api/directory';
+import { authAvailable, getCurrentUser, type AuthUser } from './api/auth';
+import { dataMode } from './lib/supabase';
+import { CITY_NAME, CITY_POPULATION } from './lib/config';
+import {
+  addToCart,
+  cartCount,
+  parseCart,
+  serializeCart,
+  setCartQty,
+  EMPTY_CART,
+  type CartState,
+} from './lib/cart';
+import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type Offer, type Order, type Product } from './lib/types';
+import { IconCart, IconHeart, IconHome, IconPlus, IconTag } from './components/icons';
+import { HomeView } from './views/HomeView';
+import { CategoryView } from './views/CategoryView';
+import { BusinessView } from './views/BusinessView';
+import { OffersView } from './views/OffersView';
+import { FavoritesView } from './views/FavoritesView';
+import { MerchantView } from './views/MerchantView';
+import { CartView, OrderConfirmationView } from './views/CartView';
+import { OrdersView } from './views/OrdersView';
+import { MerchantPanelView } from './views/MerchantPanelView';
+import { AdminView } from './views/AdminView';
+import { AuthView } from './views/AuthView';
+import { PrivacyView } from './views/PrivacyView';
+
+type Route =
+  | { name: 'home' }
+  | { name: 'category'; id: string }
+  | { name: 'business'; id: string }
+  | { name: 'offers' }
+  | { name: 'favorites' }
+  | { name: 'cart' }
+  | { name: 'orders' }
+  | { name: 'merchant' }
+  | { name: 'panel' }
+  | { name: 'admin' }
+  | { name: 'account' }
+  | { name: 'privacy' };
+
+const CART_KEY = 'chico-ai:carrinho';
+
+function parseRoute(hash: string): Route {
+  const path = hash.replace(/^#/, '') || '/';
+  const parts = path.split('/').filter(Boolean);
+  if (parts.length === 0) return { name: 'home' };
+  switch (parts[0]) {
+    case 'categoria':
+      return { name: 'category', id: decodeURIComponent(parts[1] ?? '') };
+    case 'negocio':
+      return { name: 'business', id: decodeURIComponent(parts[1] ?? '') };
+    case 'ofertas':
+      return { name: 'offers' };
+    case 'favoritos':
+      return { name: 'favorites' };
+    case 'carrinho':
+      return { name: 'cart' };
+    case 'pedidos':
+      return { name: 'orders' };
+    case 'comerciante':
+      return { name: 'merchant' };
+    case 'painel':
+      return { name: 'panel' };
+    case 'admin':
+      return { name: 'admin' };
+    case 'conta':
+      return { name: 'account' };
+    case 'privacidade':
+      return { name: 'privacy' };
+    default:
+      return { name: 'home' };
+  }
+}
+
+function navigate(hash: string) {
+  window.location.hash = hash;
+  window.scrollTo({ top: 0 });
+}
+
+export default function App() {
+  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [categories, setCategories] = useState<CategoryRecord[]>([]);
+  const [offers, setOffers] = useState<{ offer: Offer; business: Business }[]>([]);
+  const [events, setEvents] = useState<BusinessEvent[]>([]);
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [cart, setCart] = useState<CartState>(() => parseCart(localStorage.getItem(CART_KEY)));
+  const [toast, setToast] = useState<string | null>(null);
+  const [lastOrder, setLastOrder] = useState<{ order: Order; pixCopiaCola: string | null } | null>(null);
+  const [myOrders, setMyOrders] = useState<Order[]>([]);
+  const [myBusinesses, setMyBusinesses] = useState<Business[]>([]);
+  const [installPrompt, setInstallPrompt] = useState<Event | null>(null);
+
+  const mode = dataMode();
+  const favorites = useMemo(
+    () => businesses.filter((b) => favoriteIds.has(b.id)),
+    [businesses, favoriteIds],
+  );
+  const cartBusiness = useMemo(
+    () => (cart.businessId ? (businesses.find((b) => b.id === cart.businessId) ?? null) : null),
+    [cart.businessId, businesses],
+  );
+  const cartQtyByProduct = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of cart.items) map[item.product_id] = item.quantidade;
+    return map;
+  }, [cart]);
+
+  function showToast(message: string) {
+    setToast(message);
+    window.setTimeout(() => setToast(null), 3500);
+  }
+
+  const refreshDirectory = useCallback(async () => {
+    const [biz, cats, ofs, evs, favs] = await Promise.all([
+      repo().listActiveBusinesses(),
+      repo().listCategories(),
+      repo().listActiveOffers(),
+      repo().listEvents(),
+      repo().listFavorites(),
+    ]);
+    setBusinesses(biz);
+    setCategories(cats.length > 0 ? cats : CATEGORIES.map((c) => ({ id: c.id, nome: c.nome, icone: c.icone, ordem: c.ordem })));
+    setOffers(ofs);
+    setEvents(evs);
+    setFavoriteIds(new Set(favs.map((b) => b.id)));
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        await repo().ensureSeeded();
+        await refreshDirectory();
+        if (authAvailable()) {
+          const u = await getCurrentUser();
+          if (alive) setUser(u);
+        }
+      } catch (err) {
+        if (alive) setLoadError(err instanceof Error ? err.message : 'Não foi possível abrir o app.');
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [refreshDirectory]);
+
+  // Roteamento por hash (o PWA é uma SPA; o hash sobrevive ao offline).
+  useEffect(() => {
+    const onHash = () => {
+      setRoute(parseRoute(window.location.hash));
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  // Prompt de instalação (PWA) — o navegador dispara quando o app é instalável.
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+
+  // Persistir o carrinho no aparelho.
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_KEY, serializeCart(cart));
+    } catch {
+      // localStorage indisponível — o carrinho vive só na sessão.
+    }
+  }, [cart]);
+
+  // Carregar pedidos quando abrir "Meus pedidos".
+  useEffect(() => {
+    if (route.name !== 'orders') return;
+    repo()
+      .listMyOrders()
+      .then(setMyOrders)
+      .catch(() => setMyOrders([]));
+  }, [route.name]);
+
+  // Carregar "meus negócios" quando abrir o painel.
+  useEffect(() => {
+    if (route.name !== 'panel') return;
+    repo()
+      .listMyBusinesses()
+      .then(setMyBusinesses)
+      .catch(() => setMyBusinesses([]));
+  }, [route.name, user]);
+
+  async function handleToggleFavorite(id: string) {
+    try {
+      const nowFav = await repo().toggleFavorite(id);
+      setFavoriteIds((prev) => {
+        const next = new Set(prev);
+        if (nowFav) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível salvar o favorito.');
+    }
+  }
+
+  function handleAddToCart(product: Product) {
+    const business = businesses.find((b) => b.id === product.business_id);
+    const { cart: next, replaced } = addToCart(cart, product, business?.nome ?? 'Comércio');
+    setCart(next);
+    showToast(replaced ? `Carrinho trocado para ${business?.nome ?? 'o novo comércio'}.` : `${product.nome} no carrinho.`);
+  }
+
+  function handleSetQty(product: Product, qty: number) {
+    setCart((prev) => setCartQty(prev, product.id, qty));
+  }
+
+  function handleSetQtyById(productId: string, qty: number) {
+    setCart((prev) => setCartQty(prev, productId, qty));
+  }
+
+  function handleOrderPlaced(order: Order, pixCopiaCola: string | null) {
+    setLastOrder({ order, pixCopiaCola });
+    setCart(EMPTY_CART);
+    setMyOrders((prev) => [order, ...prev]);
+  }
+
+  function handleInstall() {
+    const prompt = installPrompt as (Event & { prompt?: () => Promise<void> }) | null;
+    if (prompt?.prompt) {
+      void prompt.prompt();
+      setInstallPrompt(null);
+    }
+  }
+
+  const categoryName = (id: string) =>
+    categories.find((c) => c.id === id)?.nome ?? CATEGORIES.find((c) => c.id === id)?.nome ?? id;
+
+  const business = route.name === 'business' ? businesses.find((b) => b.id === route.id) : undefined;
+  const businessRouteId = route.name === 'business' ? route.id : null;
+  const businessOffers =
+    route.name === 'business' ? offers.filter((o) => o.business.id === route.id).map((o) => o.offer) : [];
+
+  // Registrar visualização ao abrir um comércio.
+  useEffect(() => {
+    if (businessRouteId) {
+      void repo().recordView(businessRouteId);
+    }
+  }, [businessRouteId]);
+
+  const navItems = [
+    { hash: '#/', label: 'Início', icon: IconHome, current: route.name === 'home' },
+    { hash: '#/ofertas', label: 'Ofertas', icon: IconTag, current: route.name === 'offers' },
+    { hash: '#/carrinho', label: 'Carrinho', icon: IconCart, current: route.name === 'cart', badge: cartCount(cart) },
+    { hash: '#/favoritos', label: 'Favoritos', icon: IconHeart, current: route.name === 'favorites' },
+    { hash: '#/conta', label: 'Conta', icon: IconPlus, current: route.name === 'account' || route.name === 'panel' || route.name === 'admin' },
+  ];
+
+  return (
+    <div className="app">
+      <header className="header">
+        <h1>Chico Aí</h1>
+        <p>
+          <span className="city">{CITY_NAME}</span> · {CITY_POPULATION} · o comércio da cidade no seu bolso
+        </p>
+      </header>
+
+      <main className="main">
+        {loading ? (
+          <div className="card">
+            <p className="meta" style={{ margin: 0 }}>Abrindo o comércio da cidade…</p>
+          </div>
+        ) : loadError ? (
+          <div className="card">
+            <p className="form-error">{loadError}</p>
+            <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 12 }} onClick={() => window.location.reload()}>
+              Tentar de novo
+            </button>
+          </div>
+        ) : (
+          <>
+            {installPrompt ? (
+              <div className="install-banner">
+                <p>Instale o Chico Aí na tela inicial — abre como app, mesmo sem internet.</p>
+                <button type="button" className="btn btn-primary" onClick={handleInstall}>
+                  Instalar o app
+                </button>
+              </div>
+            ) : null}
+
+            {route.name === 'home' ? (
+              <HomeView
+                businesses={businesses}
+                categories={categories}
+                favorites={favoriteIds}
+                offers={offers}
+                events={events}
+                onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
+                onToggleFavorite={handleToggleFavorite}
+                onOpenCategory={(id) => navigate(`#/categoria/${id}`)}
+                onOpenOffers={() => navigate('#/ofertas')}
+              />
+            ) : null}
+
+            {route.name === 'category' ? (
+              <CategoryView
+                categoryId={route.id}
+                categoryName={categoryName(route.id)}
+                businesses={businesses}
+                favorites={favoriteIds}
+                onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
+                onToggleFavorite={handleToggleFavorite}
+                onBack={() => navigate('#/')}
+              />
+            ) : null}
+
+            {route.name === 'business' ? (
+              business ? (
+                <BusinessView
+                  business={business}
+                  offers={businessOffers}
+                  favorite={favoriteIds.has(business.id)}
+                  cartQtyByProduct={cartQtyByProduct}
+                  onBack={() => navigate('#/')}
+                  onFavoriteChange={(id, nowFav) => {
+                    setFavoriteIds((prev) => {
+                      const next = new Set(prev);
+                      if (nowFav) next.add(id);
+                      else next.delete(id);
+                      return next;
+                    });
+                  }}
+                  onAddToCart={handleAddToCart}
+                  onSetQty={handleSetQty}
+                />
+              ) : (
+                <div className="card">
+                  <p className="meta" style={{ margin: 0 }}>Comércio não encontrado — pode ter sido removido ou ainda não aprovado.</p>
+                  <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 12 }} onClick={() => navigate('#/')}>
+                    Voltar ao início
+                  </button>
+                </div>
+              )
+            ) : null}
+
+            {route.name === 'offers' ? (
+              <OffersView
+                offers={offers}
+                favorites={favoriteIds}
+                onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
+                onToggleFavorite={handleToggleFavorite}
+              />
+            ) : null}
+
+            {route.name === 'favorites' ? (
+              <FavoritesView
+                favorites={favorites}
+                favoriteIds={favoriteIds}
+                onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
+                onToggleFavorite={handleToggleFavorite}
+              />
+            ) : null}
+
+            {route.name === 'cart' ? (
+              lastOrder ? (
+                <OrderConfirmationView
+                  order={lastOrder.order}
+                  business={businesses.find((b) => b.id === lastOrder.order.business_id) ?? null}
+                  pixCopiaCola={lastOrder.pixCopiaCola}
+                  onBackHome={() => {
+                    setLastOrder(null);
+                    navigate('#/');
+                  }}
+                  onViewOrders={() => {
+                    setLastOrder(null);
+                    navigate('#/pedidos');
+                  }}
+                />
+              ) : (
+                <CartView
+                  cart={cart}
+                  business={cartBusiness}
+                  onSetQty={handleSetQtyById}
+                  onClearCart={() => setCart(EMPTY_CART)}
+                  onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
+                  onOrderPlaced={handleOrderPlaced}
+                />
+              )
+            ) : null}
+
+            {route.name === 'orders' ? <OrdersView orders={myOrders} /> : null}
+
+            {route.name === 'merchant' ? (
+              <MerchantView
+                onSubmitted={() => {
+                  void refreshDirectory();
+                }}
+              />
+            ) : null}
+
+            {route.name === 'panel' ? (
+              <MerchantPanelView
+                businesses={myBusinesses}
+                onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
+                onGoToRegister={() => navigate('#/comerciante')}
+                onGoToAccount={() => navigate('#/conta')}
+                needsLogin={mode === 'supabase' && !user}
+              />
+            ) : null}
+
+            {route.name === 'admin' ? (
+              mode === 'supabase' && (!user || user.role !== 'admin') ? (
+                <div className="card">
+                  <p style={{ margin: 0 }}>
+                    Esta área é só do administrador. Entre com a conta de admin para continuar.
+                  </p>
+                  <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 12 }} onClick={() => navigate('#/conta')}>
+                    Entrar com minha conta
+                  </button>
+                </div>
+              ) : (
+                <AdminView onOpenBusiness={(id) => navigate(`#/negocio/${id}`)} />
+              )
+            ) : null}
+
+            {route.name === 'account' ? (
+              mode === 'supabase' ? (
+                <AuthView user={user} onUserChange={setUser} />
+              ) : (
+                <div className="card">
+                  <h2 className="section-title" style={{ marginBottom: 8 }}>Minha conta</h2>
+                  <p className="meta" style={{ margin: 0 }}>
+                    Neste aparelho o app funciona sem conta: favoritos e carrinho ficam salvos
+                    aqui. A conta (com login) só existe quando o Supabase estiver ligado —
+                    veja o README para ativar o back-end gratuito.
+                  </p>
+                  <div className="btn-row" style={{ marginTop: 12 }}>
+                    <button type="button" className="btn btn-primary" onClick={() => navigate('#/painel')}>
+                      Painel do meu comércio
+                    </button>
+                    <button type="button" className="btn btn-outline" onClick={() => navigate('#/pedidos')}>
+                      Meus pedidos
+                    </button>
+                    <button type="button" className="btn btn-outline" onClick={() => navigate('#/admin')}>
+                      Área do admin
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : null}
+
+            {route.name === 'privacy' ? <PrivacyView /> : null}
+          </>
+        )}
+      </main>
+
+      <footer className="footer">
+        <p>
+          Chico Aí · Francisco Dumont/MG · feito para a cidade
+          <br />
+          <a href="#/privacidade">Privacidade</a> · <a href="#/comerciante">Cadastrar meu negócio</a> ·{' '}
+          <a href="#/painel">Painel do comerciante</a> · <a href="#/admin">Admin</a>
+          <br />
+          Modo: {mode === 'local' ? 'offline (neste aparelho)' : 'online (Supabase)'} ·{' '}
+          {businesses.length} comércios no ar
+        </p>
+      </footer>
+
+      {toast ? (
+        <div className="toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      ) : null}
+
+      <nav className="bottom-nav" aria-label="Navegação principal">
+        {navItems.map((item) => (
+          <a
+            key={item.hash}
+            href={item.hash}
+            aria-current={item.current ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              navigate(item.hash);
+            }}
+          >
+            <item.icon className="icon" />
+            {item.label}
+            {item.badge ? <span className="nav-badge" aria-label={`${item.badge} itens no carrinho}`}>{item.badge}</span> : null}
+          </a>
+        ))}
+      </nav>
+    </div>
+  );
+}

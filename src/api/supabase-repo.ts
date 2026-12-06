@@ -1,0 +1,709 @@
+// Repositório SUPABASE (Postgres + RLS) — o backend de produção (free tier).
+// Ativo quando VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY estão definidos.
+// SEGURANÇA: o cliente usa SÓ a anon key; a proteção é o RLS (migração
+// 001_init.sql). O total do pedido é calculado no SERVIDOR (função
+// place_order) — o cliente nunca define o total. A service_role key NUNCA
+// entra aqui.
+
+import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
+import { buildPixPayload } from '../lib/pix';
+import { isOpenNow } from '../lib/hours';
+import { searchBusinesses } from '../lib/search';
+import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type MerchantRegistration, type Offer, type Order, type OrderStatus, type Product } from '../lib/types';
+import { formatPhoneE164, merchantRegistrationSchema, offerSchema, productSchema, type MerchantRegistrationInput, type OfferInput, type ProductInput as ProductValidationInput } from './validation';
+import type { DirectoryRepository, PlaceOrderInput, PlaceOrderResult, ProductInput } from './repository';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+function mustClient(): SupabaseClient {
+  const client = getSupabase();
+  if (!client) throw new Error('Supabase não configurado. Defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY.');
+  return client;
+}
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+}
+
+function toBusiness(row: Record<string, unknown>): Business {
+  return {
+    id: row.id as string,
+    nome: row.nome as string,
+    categoria_id: row.categoria_id as string,
+    descricao: (row.descricao as string | null) ?? null,
+    endereco: (row.endereco as string | null) ?? null,
+    bairro: (row.bairro as string | null) ?? null,
+    cep: (row.cep as string | null) ?? null,
+    latitude: (row.latitude as number | null) ?? null,
+    longitude: (row.longitude as number | null) ?? null,
+    place_id: (row.place_id as string | null) ?? null,
+    telefone: (row.telefone as string | null) ?? null,
+    whatsapp: (row.whatsapp as string | null) ?? null,
+    instagram: (row.instagram as string | null) ?? null,
+    facebook: (row.facebook as string | null) ?? null,
+    website: (row.website as string | null) ?? null,
+    pix_chave: (row.pix_chave as string | null) ?? null,
+    pix_tipo: (row.pix_tipo as Business['pix_tipo']) ?? null,
+    horario: (row.horario as Business['horario']) ?? null,
+    horario_original: (row.horario_original as string | null) ?? null,
+    foto_url: (row.foto_url as string | null) ?? null,
+    verificado: Boolean(row.verificado),
+    status: row.status as Business['status'],
+    plano_status: (row.plano_status as Business['plano_status']) ?? 'trial',
+    plano_ate: (row.plano_ate as string | null) ?? null,
+    fonte: (row.fonte as string | null) ?? null,
+    observacao: (row.observacao as string | null) ?? null,
+    visualizacoes: (row.visualizacoes as number) ?? 0,
+    cliques_whatsapp: (row.cliques_whatsapp as number) ?? 0,
+    criado_em: row.created_at as string,
+    atualizado_em: row.updated_at as string,
+  };
+}
+
+function toProduct(row: Record<string, unknown>): Product {
+  return {
+    id: row.id as string,
+    business_id: row.business_id as string,
+    nome: row.nome as string,
+    descricao: (row.descricao as string | null) ?? null,
+    preco_centavos: row.preco_centavos as number,
+    foto_url: (row.foto_url as string | null) ?? null,
+    disponivel: Boolean(row.disponivel),
+    criado_em: row.created_at as string,
+    atualizado_em: row.updated_at as string,
+  };
+}
+
+function toOffer(row: Record<string, unknown>): Offer {
+  return {
+    id: row.id as string,
+    business_id: row.business_id as string,
+    titulo: row.titulo as string,
+    descricao: (row.descricao as string | null) ?? null,
+    foto_url: (row.foto_url as string | null) ?? null,
+    valida_ate: row.valida_ate as string,
+    criado_em: row.created_at as string,
+  };
+}
+
+function toOrder(row: Record<string, unknown>): Order {
+  return {
+    id: row.id as string,
+    business_id: row.business_id as string,
+    customer_id: (row.customer_id as string | null) ?? null,
+    itens: (row.itens as Order['itens']) ?? [],
+    total_centavos: row.total_centavos as number,
+    comissao_centavos: row.comissao_centavos as number,
+    pagamento: row.pagamento as Order['pagamento'],
+    nome_cliente: (row.nome_cliente as string | null) ?? null,
+    entrega: (row.entrega as string | null) ?? null,
+    observacao: (row.observacao as string | null) ?? null,
+    pix_copia_cola: (row.pix_copia_cola as string | null) ?? null,
+    status: row.status as Order['status'],
+    criado_em: row.created_at as string,
+    atualizado_em: row.updated_at as string,
+  };
+}
+
+function toCategory(row: Record<string, unknown>): CategoryRecord {
+  return {
+    id: row.id as string,
+    nome: row.nome as string,
+    icone: row.icone as string,
+    ordem: row.ordem as number,
+  };
+}
+
+export class SupabaseRepository implements DirectoryRepository {
+  readonly mode = 'supabase' as const;
+
+  static isAvailable(): boolean {
+    return isSupabaseConfigured();
+  }
+
+  private client(): SupabaseClient {
+    return mustClient();
+  }
+
+  async ensureSeeded(): Promise<void> {
+    // No Supabase o seed é feito por SQL (supabase/seed.sql) — nada a fazer.
+  }
+
+  async listActiveBusinesses(): Promise<Business[]> {
+    const { data, error } = await this.client()
+      .from('businesses')
+      .select('*')
+      .eq('status', 'ativo')
+      .order('nome', { ascending: true });
+    if (error) throw new Error(`Falha ao listar comércios: ${error.message}`);
+    return (data ?? []).map(toBusiness);
+  }
+
+  async listBusinessesByCategory(categoryId: string): Promise<Business[]> {
+    const { data, error } = await this.client()
+      .from('businesses')
+      .select('*')
+      .eq('status', 'ativo')
+      .eq('categoria_id', categoryId)
+      .order('nome', { ascending: true });
+    if (error) throw new Error(`Falha ao listar categoria: ${error.message}`);
+    return (data ?? []).map(toBusiness);
+  }
+
+  async searchDirectory(query: string): Promise<Business[]> {
+    const active = await this.listActiveBusinesses();
+    // Busca feita no cliente sobre o diretório público (pequeno: ~7 mil hab.).
+    // O servidor já filtrou status='ativo' via RLS; o texto é filtrado aqui.
+    return searchBusinesses(active, CATEGORIES, query);
+  }
+
+  async listOpenNow(now: Date = new Date()): Promise<Business[]> {
+    const active = await this.listActiveBusinesses();
+    return active.filter((b) => isOpenNow(b.horario, now));
+  }
+
+  async getBusiness(id: string): Promise<Business | undefined> {
+    const { data, error } = await this.client()
+      .from('businesses')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw new Error(`Falha ao buscar comércio: ${error.message}`);
+    return data ? toBusiness(data as Record<string, unknown>) : undefined;
+  }
+
+  async recordView(id: string): Promise<void> {
+    // Contador local de visualização: incrementa via RPC segura (sem expor
+    // escrita livre). Em v1, usa update com incremento — o RLS permite só
+    // o dono/admin escrever; o contador é atualizado por função abaixo.
+    // (Se o RLS bloquear, o erro é ignorado: métrica não pode quebrar o app.)
+    try {
+      const { error } = await this.client().rpc('increment_business_counter', {
+        p_business_id: id,
+        p_campo: 'visualizacoes',
+      });
+      if (error) throw error;
+    } catch {
+      // Métrica é best-effort no modo Supabase (o contador exato vive no admin).
+    }
+  }
+
+  async recordWhatsappClick(id: string): Promise<void> {
+    try {
+      const { error } = await this.client().rpc('increment_business_counter', {
+        p_business_id: id,
+        p_campo: 'cliques_whatsapp',
+      });
+      if (error) throw error;
+    } catch {
+      // Best-effort, como recordView.
+    }
+  }
+
+  async listCategories(): Promise<CategoryRecord[]> {
+    const { data, error } = await this.client()
+      .from('categories')
+      .select('*')
+      .order('ordem', { ascending: true });
+    if (error) throw new Error(`Falha ao listar categorias: ${error.message}`);
+    return (data ?? []).map(toCategory);
+  }
+
+  async listActiveOffers(): Promise<{ offer: Offer; business: Business }[]> {
+    const today = new Date().toISOString().slice(0, 10);
+    const { data, error } = await this.client()
+      .from('offers')
+      .select('*, businesses(*)')
+      .gte('valida_ate', today)
+      .order('valida_ate', { ascending: true });
+    if (error) throw new Error(`Falha ao listar ofertas: ${error.message}`);
+    const out: { offer: Offer; business: Business }[] = [];
+    for (const row of data ?? []) {
+      const biz = (row as Record<string, unknown>).businesses as Record<string, unknown> | null;
+      if (biz && biz.status === 'ativo') {
+        out.push({ offer: toOffer(row as Record<string, unknown>), business: toBusiness(biz) });
+      }
+    }
+    return out;
+  }
+
+  async listOffersOfBusiness(businessId: string): Promise<Offer[]> {
+    const today = new Date().toISOString().slice(0, 10);
+    const { data, error } = await this.client()
+      .from('offers')
+      .select('*')
+      .eq('business_id', businessId)
+      .gte('valida_ate', today)
+      .order('valida_ate', { ascending: true });
+    if (error) throw new Error(`Falha ao listar ofertas: ${error.message}`);
+    return (data ?? []).map((r) => toOffer(r as Record<string, unknown>));
+  }
+
+  async addOffer(businessId: string, input: OfferInput): Promise<Offer> {
+    const parsed = offerSchema.parse(input);
+    const id = `OF-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const { data, error } = await this.client()
+      .from('offers')
+      .insert({
+        id,
+        business_id: businessId,
+        titulo: parsed.titulo,
+        descricao: parsed.descricao || null,
+        valida_ate: parsed.valida_ate,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(`Falha ao publicar oferta: ${error.message}`);
+    return toOffer(data as Record<string, unknown>);
+  }
+
+  async listProductsOfBusiness(businessId: string, onlyAvailable = true): Promise<Product[]> {
+    let q = this.client().from('products').select('*').eq('business_id', businessId);
+    if (onlyAvailable) q = q.eq('disponivel', true);
+    const { data, error } = await q.order('nome', { ascending: true });
+    if (error) throw new Error(`Falha ao listar produtos: ${error.message}`);
+    return (data ?? []).map((r) => toProduct(r as Record<string, unknown>));
+  }
+
+  async addProduct(businessId: string, input: ProductInput): Promise<Product> {
+    const parsed = productSchema.parse({
+      nome: input.nome,
+      descricao: input.descricao ?? '',
+      preco_centavos: input.precoCentavos,
+    } as ProductValidationInput);
+    const id = `PR-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const { data, error } = await this.client()
+      .from('products')
+      .insert({
+        id,
+        business_id: businessId,
+        nome: parsed.nome,
+        descricao: parsed.descricao || null,
+        preco_centavos: parsed.preco_centavos,
+        foto_url: input.fotoUrl ?? null,
+        disponivel: true,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(`Falha ao adicionar produto: ${error.message}`);
+    return toProduct(data as Record<string, unknown>);
+  }
+
+  async updateProduct(
+    productId: string,
+    patch: Partial<ProductInput & { disponivel: boolean }>,
+  ): Promise<void> {
+    const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.nome !== undefined) update.nome = patch.nome;
+    if (patch.descricao !== undefined) update.descricao = patch.descricao;
+    if (patch.precoCentavos !== undefined) {
+      if (patch.precoCentavos < 0) throw new Error('Preço inválido.');
+      update.preco_centavos = patch.precoCentavos;
+    }
+    if (patch.fotoUrl !== undefined) update.foto_url = patch.fotoUrl;
+    if (patch.disponivel !== undefined) update.disponivel = patch.disponivel;
+    const { error } = await this.client().from('products').update(update).eq('id', productId);
+    if (error) throw new Error(`Falha ao atualizar produto: ${error.message}`);
+  }
+
+  async deleteProduct(productId: string): Promise<void> {
+    const { error } = await this.client().from('products').delete().eq('id', productId);
+    if (error) throw new Error(`Falha ao remover produto: ${error.message}`);
+  }
+
+  async placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResult> {
+    if (!input.items || input.items.length === 0) {
+      throw new Error('O pedido precisa de ao menos um item.');
+    }
+    const business = await this.getBusiness(input.businessId);
+    if (!business) throw new Error('Comércio não encontrado.');
+    if (business.status !== 'ativo') throw new Error('Comércio não está ativo.');
+
+    // O total é calculado no SERVIDOR (função place_order): o cliente envia
+    // só product_id + quantidade; o servidor busca os preços e soma.
+    const itens = input.items.map((it) => ({
+      product_id: it.product_id,
+      quantidade: it.quantidade,
+    }));
+    const { data, error } = await this.client().rpc('place_order', {
+      p_business_id: input.businessId,
+      p_itens: itens,
+      p_pagamento: input.pagamento,
+      p_nome_cliente: input.nomeCliente,
+      p_entrega: input.entrega,
+      p_observacao: input.observacao,
+      p_pix_copia_cola: null,
+    });
+    if (error) throw new Error(`Falha ao enviar pedido: ${error.message}`);
+    const orderId = data as string;
+    const { data: orderRow, error: orderError } = await this.client()
+      .from('orders')
+      .select('*')
+      .eq('id', orderId)
+      .single();
+    if (orderError || !orderRow) {
+      throw new Error('Pedido criado, mas não foi possível carregar o retorno.');
+    }
+    const order = toOrder(orderRow as Record<string, unknown>);
+
+    let pixCopiaCola: string | null = null;
+    if (input.pagamento === 'pix' && business.pix_chave) {
+      pixCopiaCola = buildPixPayload({
+        pixKey: business.pix_chave,
+        merchantName: business.nome,
+        merchantCity: 'Francisco Dumont',
+        amountCentavos: order.total_centavos,
+        txid: `CHICOAI${order.id.replace(/[^A-Za-z0-9]/g, '').slice(-10).toUpperCase()}`,
+      });
+      // Grava o código no pedido (para o comerciante conferir).
+      await this.client().from('orders').update({ pix_copia_cola: pixCopiaCola }).eq('id', order.id);
+      order.pix_copia_cola = pixCopiaCola;
+    }
+    return { order, pixCopiaCola };
+  }
+
+  async listOrdersOfBusiness(businessId: string): Promise<Order[]> {
+    const { data, error } = await this.client()
+      .from('orders')
+      .select('*')
+      .eq('business_id', businessId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar pedidos: ${error.message}`);
+    return (data ?? []).map((r) => toOrder(r as Record<string, unknown>));
+  }
+
+  async listMyOrders(): Promise<Order[]> {
+    const { data, error } = await this.client()
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar meus pedidos: ${error.message}`);
+    return (data ?? []).map((r) => toOrder(r as Record<string, unknown>));
+  }
+
+  async updateOrderStatus(orderId: string, status: OrderStatus): Promise<void> {
+    const { error } = await this.client()
+      .from('orders')
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq('id', orderId);
+    if (error) throw new Error(`Falha ao atualizar pedido: ${error.message}`);
+  }
+
+  async listFavorites(): Promise<Business[]> {
+    const { data: session } = await this.client().auth.getSession();
+    if (!session.session) return [];
+    const { data, error } = await this.client()
+      .from('favorites')
+      .select('business_id, businesses(*)');
+    if (error) throw new Error(`Falha ao listar favoritos: ${error.message}`);
+    const out: Business[] = [];
+    for (const row of data ?? []) {
+      const biz = (row as Record<string, unknown>).businesses as Record<string, unknown> | null;
+      if (biz && biz.status === 'ativo') out.push(toBusiness(biz));
+    }
+    return out.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+
+  async isFavorite(businessId: string): Promise<boolean> {
+    const { data: session } = await this.client().auth.getSession();
+    if (!session.session) return false;
+    const { data, error } = await this.client()
+      .from('favorites')
+      .select('business_id')
+      .eq('user_id', session.session.user.id)
+      .eq('business_id', businessId)
+      .maybeSingle();
+    if (error) return false;
+    return Boolean(data);
+  }
+
+  async toggleFavorite(businessId: string): Promise<boolean> {
+    const { data: session } = await this.client().auth.getSession();
+    if (!session.session) {
+      throw new Error('Entre com sua conta para salvar favoritos em mais de um aparelho.');
+    }
+    const userId = session.session.user.id;
+    const fav = await this.isFavorite(businessId);
+    if (fav) {
+      const { error } = await this.client()
+        .from('favorites')
+        .delete()
+        .eq('user_id', userId)
+        .eq('business_id', businessId);
+      if (error) throw new Error(`Falha ao remover favorito: ${error.message}`);
+      return false;
+    }
+    const { error } = await this.client()
+      .from('favorites')
+      .insert({ user_id: userId, business_id: businessId });
+    if (error) throw new Error(`Falha ao salvar favorito: ${error.message}`);
+    return true;
+  }
+
+  async submitMerchantRegistration(input: MerchantRegistrationInput): Promise<MerchantRegistration> {
+    const parsed = merchantRegistrationSchema.parse(input);
+    const { data: session } = await this.client().auth.getSession();
+    const id = `RG-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const businessId = `FD-N${Date.now().toString(36)}`;
+    let categoriaId = parsed.categoria_id;
+    if (parsed.categoria_sugerida) {
+      const slug = slugify(parsed.categoria_sugerida);
+      const { data: existing } = await this.client()
+        .from('categories')
+        .select('id')
+        .eq('id', slug)
+        .maybeSingle();
+      if (!existing) {
+        await this.client().from('categories').insert({
+          id: slug,
+          nome: parsed.categoria_sugerida.trim(),
+          icone: 'pin',
+          ordem: 99,
+        });
+      }
+      categoriaId = slug;
+    }
+    const ownerId = session.session?.user.id ?? null;
+    const { data, error } = await this.client()
+      .from('registrations')
+      .insert({
+        id,
+        business_id: businessId,
+        nome: parsed.nome,
+        categoria_id: categoriaId,
+        categoria_sugerida: parsed.categoria_sugerida || null,
+        descricao: parsed.descricao || null,
+        endereco: parsed.endereco || null,
+        bairro: parsed.bairro || null,
+        telefone: parsed.telefone ? formatPhoneE164(parsed.telefone) : null,
+        whatsapp: parsed.whatsapp ? formatPhoneE164(parsed.whatsapp) : null,
+        pix_chave: parsed.pix_chave || null,
+        pix_tipo: parsed.pix_tipo || null,
+        horario_texto: parsed.horario_texto || null,
+        nome_contato: parsed.nome_contato || null,
+        owner_id: ownerId,
+        status: 'pendente',
+      })
+      .select()
+      .single();
+    if (error) throw new Error(`Falha ao enviar cadastro: ${error.message}`);
+    // Cria o comércio pendente vinculado (o RLS exige owner_id = auth.uid()
+    // e status='pendente' — o cadastro do levantamento nasce pendente).
+    const { error: bizError } = await this.client().from('businesses').insert({
+      id: businessId,
+      owner_id: ownerId,
+      nome: parsed.nome,
+      categoria_id: categoriaId,
+      descricao: parsed.descricao || null,
+      endereco: parsed.endereco || null,
+      bairro: parsed.bairro || null,
+      cep: '39387-000',
+      telefone: parsed.telefone ? formatPhoneE164(parsed.telefone) : null,
+      whatsapp: parsed.whatsapp ? formatPhoneE164(parsed.whatsapp) : null,
+      pix_chave: parsed.pix_chave || null,
+      pix_tipo: parsed.pix_tipo || null,
+      horario_original: parsed.horario_texto || null,
+      verificado: false,
+      status: 'pendente',
+      plano_status: 'trial',
+      fonte: 'cadastro do comerciante',
+      observacao: `Cadastro via app (registro ${id}).`,
+    });
+    if (bizError) throw new Error(`Cadastro criado, mas o comércio não entrou: ${bizError.message}`);
+    const row = data as Record<string, unknown>;
+    return {
+      id: row.id as string,
+      business_id: row.business_id as string,
+      nome: row.nome as string,
+      categoria_id: row.categoria_id as string,
+      categoria_sugerida: (row.categoria_sugerida as string | null) ?? null,
+      descricao: (row.descricao as string | null) ?? null,
+      endereco: (row.endereco as string | null) ?? null,
+      bairro: (row.bairro as string | null) ?? null,
+      telefone: (row.telefone as string | null) ?? null,
+      whatsapp: (row.whatsapp as string | null) ?? null,
+      pix_chave: (row.pix_chave as string | null) ?? null,
+      pix_tipo: (row.pix_tipo as MerchantRegistration['pix_tipo']) ?? null,
+      horario_texto: (row.horario_texto as string | null) ?? null,
+      nome_contato: (row.nome_contato as string | null) ?? null,
+      status: row.status as MerchantRegistration['status'],
+      motivo_rejeicao: (row.motivo_rejeicao as string | null) ?? null,
+      criado_em: row.created_at as string,
+    };
+  }
+
+  async listMyBusinesses(): Promise<Business[]> {
+    const { data: session } = await this.client().auth.getSession();
+    if (!session.session) return [];
+    const { data, error } = await this.client()
+      .from('businesses')
+      .select('*')
+      .eq('owner_id', session.session.user.id)
+      .order('nome', { ascending: true });
+    if (error) throw new Error(`Falha ao listar meus negócios: ${error.message}`);
+    return (data ?? []).map((r) => toBusiness(r as Record<string, unknown>));
+  }
+
+  async listPendingBusinesses(): Promise<Business[]> {
+    const { data, error } = await this.client()
+      .from('businesses')
+      .select('*')
+      .eq('status', 'pendente')
+      .order('nome', { ascending: true });
+    if (error) throw new Error(`Falha ao listar pendentes: ${error.message}`);
+    return (data ?? []).map((r) => toBusiness(r as Record<string, unknown>));
+  }
+
+  async listPendingRegistrations(): Promise<MerchantRegistration[]> {
+    const { data, error } = await this.client()
+      .from('registrations')
+      .select('*')
+      .eq('status', 'pendente')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar cadastros: ${error.message}`);
+    return (data ?? []).map((row) => {
+      const r = row as Record<string, unknown>;
+      return {
+        id: r.id as string,
+        business_id: r.business_id as string,
+        nome: r.nome as string,
+        categoria_id: r.categoria_id as string,
+        categoria_sugerida: (r.categoria_sugerida as string | null) ?? null,
+        descricao: (r.descricao as string | null) ?? null,
+        endereco: (r.endereco as string | null) ?? null,
+        bairro: (r.bairro as string | null) ?? null,
+        telefone: (r.telefone as string | null) ?? null,
+        whatsapp: (r.whatsapp as string | null) ?? null,
+        pix_chave: (r.pix_chave as string | null) ?? null,
+        pix_tipo: (r.pix_tipo as MerchantRegistration['pix_tipo']) ?? null,
+        horario_texto: (r.horario_texto as string | null) ?? null,
+        nome_contato: (r.nome_contato as string | null) ?? null,
+        status: r.status as MerchantRegistration['status'],
+        motivo_rejeicao: (r.motivo_rejeicao as string | null) ?? null,
+        criado_em: r.created_at as string,
+      };
+    });
+  }
+
+  async approveBusiness(id: string): Promise<void> {
+    const { error } = await this.client()
+      .from('businesses')
+      .update({ status: 'ativo', verificado: true, updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) throw new Error(`Falha ao aprovar: ${error.message}`);
+  }
+
+  async rejectBusiness(id: string, motivo: string): Promise<void> {
+    const { error } = await this.client()
+      .from('businesses')
+      .update({ status: 'inativo', updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) throw new Error(`Falha ao rejeitar: ${error.message}`);
+    await this.client()
+      .from('registrations')
+      .update({ status: 'rejeitado', motivo_rejeicao: motivo })
+      .eq('business_id', id);
+  }
+
+  async updateBusiness(
+    id: string,
+    patch: Partial<
+      Pick<
+        Business,
+        | 'nome'
+        | 'descricao'
+        | 'endereco'
+        | 'bairro'
+        | 'telefone'
+        | 'whatsapp'
+        | 'instagram'
+        | 'facebook'
+        | 'website'
+        | 'categoria_id'
+        | 'horario'
+        | 'pix_chave'
+        | 'pix_tipo'
+      >
+    >,
+  ): Promise<void> {
+    const { error } = await this.client()
+      .from('businesses')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) throw new Error(`Falha ao atualizar comércio: ${error.message}`);
+  }
+
+  async addCategory(nome: string, icone = 'pin'): Promise<CategoryRecord> {
+    const id = slugify(nome);
+    const { data, error } = await this.client()
+      .from('categories')
+      .upsert({ id, nome: nome.trim(), icone, ordem: 99 }, { onConflict: 'id' })
+      .select()
+      .single();
+    if (error) throw new Error(`Falha ao criar categoria: ${error.message}`);
+    return toCategory(data as Record<string, unknown>);
+  }
+
+  async listEvents(): Promise<BusinessEvent[]> {
+    const { data, error } = await this.client()
+      .from('events')
+      .select('*')
+      .order('data', { ascending: true, nullsFirst: false });
+    if (error) throw new Error(`Falha ao listar eventos: ${error.message}`);
+    return (data ?? []).map((row) => {
+      const r = row as Record<string, unknown>;
+      return {
+        id: r.id as string,
+        titulo: r.titulo as string,
+        data_texto: r.data_texto as string,
+        data: (r.data as string | null) ?? null,
+        descricao: (r.descricao as string | null) ?? null,
+        local: (r.local as string | null) ?? null,
+        business_id: (r.business_id as string | null) ?? null,
+      };
+    });
+  }
+
+  async getStats(): Promise<{
+    totalAtivos: number;
+    totalPendentes: number;
+    totalOfertasAtivas: number;
+    totalFavoritos: number;
+    totalCliquesWhatsapp: number;
+    totalVisualizacoes: number;
+    totalPedidos: number;
+    totalComissoesCentavos: number;
+    porCategoria: { categoria_id: string; total: number }[];
+  }> {
+    const client = this.client();
+    const [ativosRes, pendentesRes, ofertasRes, pedidosRes, favRes] = await Promise.all([
+      client.from('businesses').select('id, categoria_id, visualizacoes, cliques_whatsapp', { count: 'exact' }).eq('status', 'ativo'),
+      client.from('businesses').select('id', { count: 'exact', head: true }).eq('status', 'pendente'),
+      client.from('offers').select('id', { count: 'exact', head: true }).gte('valida_ate', new Date().toISOString().slice(0, 10)),
+      client.from('orders').select('comissao_centavos'),
+      client.from('favorites').select('business_id', { count: 'exact', head: true }),
+    ]);
+    const ativos = (ativosRes.data ?? []) as { categoria_id: string; visualizacoes: number; cliques_whatsapp: number }[];
+    const pedidos = (pedidosRes.data ?? []) as { comissao_centavos: number }[];
+    const porCategoriaMap = new Map<string, number>();
+    for (const b of ativos) porCategoriaMap.set(b.categoria_id, (porCategoriaMap.get(b.categoria_id) ?? 0) + 1);
+    return {
+      totalAtivos: ativosRes.count ?? ativos.length,
+      totalPendentes: pendentesRes.count ?? 0,
+      totalOfertasAtivas: ofertasRes.count ?? 0,
+      totalFavoritos: favRes.count ?? 0,
+      totalCliquesWhatsapp: ativos.reduce((s, b) => s + (b.cliques_whatsapp ?? 0), 0),
+      totalVisualizacoes: ativos.reduce((s, b) => s + (b.visualizacoes ?? 0), 0),
+      totalPedidos: pedidos.length,
+      totalComissoesCentavos: pedidos.reduce((s, o) => s + (o.comissao_centavos ?? 0), 0),
+      porCategoria: [...porCategoriaMap.entries()].map(([categoria_id, total]) => ({ categoria_id, total })),
+    };
+  }
+}
+
+export const supabaseRepo = new SupabaseRepository();

@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { matchesQuery, normalize, searchBusinesses } from '../src/lib/search';
+import { CATEGORIES, type Business } from '../src/lib/types';
+
+function business(over: Partial<Business>): Business {
+  return {
+    id: 'FD-001',
+    nome: 'Padaria São Miguel',
+    categoria_id: 'padaria_lanchonete',
+    descricao: 'Pão, bolos e lanches',
+    endereco: 'Rua de Lourdes, 239',
+    bairro: 'Centro',
+    cep: '39387-000',
+    latitude: null,
+    longitude: null,
+    place_id: null,
+    telefone: null,
+    whatsapp: null,
+    instagram: null,
+    facebook: null,
+    website: null,
+    pix_chave: null,
+    pix_tipo: null,
+    horario: null,
+    horario_original: null,
+    foto_url: null,
+    verificado: true,
+    status: 'ativo',
+    plano_status: 'trial',
+    plano_ate: null,
+    fonte: 'Google Maps',
+    observacao: null,
+    visualizacoes: 0,
+    cliques_whatsapp: 0,
+    criado_em: '2026-12-06T00:00:00.000Z',
+    atualizado_em: '2026-12-06T00:00:00.000Z',
+    ...over,
+  };
+}
+
+describe('normalize', () => {
+  it('tira acento, caixa e pontuação', () => {
+    expect(normalize('Farmácia São João!')).toBe('farmacia sao joao');
+    expect(normalize('PÃO')).toBe('pao');
+  });
+});
+
+describe('matchesQuery', () => {
+  it('acha sem acento e exige todas as palavras', () => {
+    const b = business({});
+    expect(matchesQuery(b, 'Padarias & Lanchonetes', 'pao')).toBe(true);
+    expect(matchesQuery(b, 'Padarias & Lanchonetes', 'farmacia')).toBe(false);
+    expect(matchesQuery(b, 'Padarias & Lanchonetes', 'padaria centro')).toBe(true);
+    expect(matchesQuery(b, 'Padarias & Lanchonetes', 'padaria bocaiuva')).toBe(false);
+    expect(matchesQuery(b, 'Padarias & Lanchonetes', '')).toBe(true);
+  });
+});
+
+describe('searchBusinesses', () => {
+  it('filtra pela categoria e pelo texto', () => {
+    const list = [
+      business({}),
+      business({ id: 'FD-002', nome: 'DrogaCenter Inova', categoria_id: 'farmacia', descricao: null }),
+    ];
+    expect(searchBusinesses(list, CATEGORIES, 'farmacia')).toHaveLength(1);
+    expect(searchBusinesses(list, CATEGORIES, 'padaria')).toHaveLength(1);
+    expect(searchBusinesses(list, CATEGORIES, '')).toHaveLength(2);
+  });
+});
