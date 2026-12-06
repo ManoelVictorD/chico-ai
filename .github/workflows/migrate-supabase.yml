@@ -229,11 +229,15 @@ jobs:
           esac
           EMAIL_SQL=$(printf '%s' "$TEST_EMAIL" | sed "s/'/''/g")
           PASS_SQL=$(printf '%s' "$TEST_PASSWORD" | sed "s/'/''/g")
+          # Idempotente (WHERE NOT EXISTS) — o auth.users NÃO tem unique
+          # constraint em (email) para ON CONFLICT (a unicidade é garantida
+          # por índice parcial do GoTrue); re-rodar não duplica o usuário.
           $PSQL <<SQL
           INSERT INTO auth.users (
             id, aud, role, email, encrypted_password, email_confirmed_at,
             raw_app_meta_data, raw_user_meta_data, created_at, updated_at
-          ) VALUES (
+          )
+          SELECT
             gen_random_uuid(), 'authenticated', 'authenticated',
             '$EMAIL_SQL',
             crypt('$PASS_SQL', gen_salt('bf', 10)),
@@ -241,8 +245,7 @@ jobs:
             '{"provider":"email","providers":["email"]}'::jsonb,
             '{"nome":"Usuário de teste"}'::jsonb,
             now(), now()
-          )
-          ON CONFLICT (email) DO NOTHING;
+          WHERE NOT EXISTS (SELECT 1 FROM auth.users WHERE email = '$EMAIL_SQL');
           SQL
           echo "== Conferir usuário de teste =="
           $PSQL -c "SELECT id, email, email_confirmed_at IS NOT NULL AS confirmado FROM auth.users WHERE email = '$EMAIL_SQL';"
