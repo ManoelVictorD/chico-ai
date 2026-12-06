@@ -57,5 +57,4 @@ data + resultado).
 
 | Data (UTC) | Resultado | Tamanho | sha256 (início) | Run |
 |---|---|---|---|---|
-| — | — | — | — | Nenhuma exportação executada ainda — o workflow entra no ar com este commit; o primeiro run (agendado ou manual) preenche esta tabela. |
 | 2026-12-06 | sucesso | 321833 bytes | `b14202f511f83d69560cdba50fb1a79b811aa4e61d2aaaa7e69e8338d8cd2af3` | [run](https://github.com/ManoelVictorD/chico-ai/actions/runs/47695175467) |
