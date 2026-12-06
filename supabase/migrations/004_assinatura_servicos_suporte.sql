@@ -48,7 +48,9 @@ grant select on public.products to anon;
 grant select on public.offers to anon;
 grant select on public.events to anon;
 grant select on public.app_config to anon;
-grant select on public.help_articles to anon;
+-- (O GRANT de help_articles está no §7 — a tabela é criada no §5; o GRANT
+-- exige que a tabela já exista. Criar o GRANT aqui, antes da tabela,
+-- quebraria a migração com "relation public.help_articles does not exist".)
 
 -- Autenticado: DML em todas as tabelas do app (o RLS restringe por linha).
 grant select, insert, update, delete on public.profiles to authenticated;
@@ -66,10 +68,9 @@ grant select, insert, update, delete on public.order_status_history to authentic
 grant select, insert, update, delete on public.notifications to authenticated;
 grant select, insert, update, delete on public.couriers to authenticated;
 grant select, insert, update, delete on public.deliveries to authenticated;
-grant select, insert, update, delete on public.appointments to authenticated;
-grant select, insert, update, delete on public.help_articles to authenticated;
-grant select, insert, update, delete on public.support_tickets to authenticated;
-grant select, insert, update, delete on public.subscription_events to authenticated;
+-- (Os GRANTs de appointments, help_articles, support_tickets e
+-- subscription_events estão no §7 — essas tabelas são criadas nos §§3–5; o
+-- GRANT exige que a tabela já exista.)
 
 -- Sequences (ids bigserial): quem insere precisa de USAGE na sequence.
 grant usage, select on all sequences in schema public to anon, authenticated;
@@ -438,6 +439,17 @@ begin
     execute format('alter table public.%I replica identity full', t);
   end loop;
 end $$;
+
+-- ============ 7. GRANTs das tabelas novas (depois da criação) ============
+-- O GRANT exige que a tabela já exista — por isso os GRANTs de appointments,
+-- help_articles, support_tickets e subscription_events ficam AQUI (depois
+-- das tabelas serem criadas nos §§3–5), e não no §1 com os GRANTs das
+-- tabelas 001–003.
+grant select on public.help_articles to anon;
+grant select, insert, update, delete on public.appointments to authenticated;
+grant select, insert, update, delete on public.help_articles to authenticated;
+grant select, insert, update, delete on public.support_tickets to authenticated;
+grant select, insert, update, delete on public.subscription_events to authenticated;
 
 commit;
 
