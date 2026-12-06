@@ -212,3 +212,47 @@ supabase functions deploy mp-subscription-webhook
 **Sem o MP_ACCESS_TOKEN da Armadaine, a assinatura não pode ser criada**
 (o comerciante fica no `trial` de 30 dias) — a integração está pronta e
 documentada; falta só a credencial da Armadaine nos segredos.
+
+## 10. Login com Google (OAuth) — além do e-mail/senha
+
+O login tem DUAS opções lado a lado (nenhuma some — o usuário escolhe):
+
+1. **E-mail + senha** (sempre existe): cadastro completo (nome, e-mail,
+   telefone, endereço), senha forte (mín. 8 caracteres, letra + número),
+   recuperação de senha por e-mail. É a opção principal.
+2. **Continuar com Google** (OAuth 2.0 — alternativa adicional): um toque,
+   sem senha para lembrar (no Android a conta Google já está no aparelho).
+   O usuário autoriza no Google; nenhuma senha é compartilhada com o app;
+   o Supabase gerencia os tokens. O perfil é criado pelo mesmo trigger
+   (`handle_new_user`, papel `morador` por padrão) — a mesma arquitetura
+   segura (RLS, sessão com expiração, proteção contra força bruta).
+3. **Link por e-mail** (sem senha): o usuário recebe um link e entra com
+   um toque (terceira alternativa, também no Supabase Auth).
+
+**Para ativar o Google (passo no navegador — credencial do Google):**
+
+1. Google Cloud Console (console.cloud.google.com, conta da Armadaine) →
+   APIs e serviços → Credenciais → Criar credencial → ID do cliente OAuth
+   → Aplicativo da Web. Nome: "Chico Aí".
+   - Origens JavaScript autorizadas: `https://cwxqpvwrzsqqgekzwkwl.supabase.co`
+   - URIs de redirecionamento autorizados:
+     `https://cwxqpvwrzsqqgekzwkwl.supabase.co/auth/v1/callback`
+   - Anote o **ID do cliente** e o **segredo do cliente**. (Gratuito.)
+2. Supabase (painel do projeto) → Authentication → Providers → Google →
+   habilitar e colar o ID + o segredo do cliente.
+3. Supabase → Authentication → URL Configuration → Site URL:
+   `https://manoelvictord.github.io/chico-ai/` (e o mesmo em Redirect URLs).
+4. Pronto — o botão "Continuar com Google" na tela de login passa a
+   funcionar. Sem o provedor habilitado, o botão mostra a mensagem
+   "O login com Google ainda não está ativado" e o e-mail/senha continua
+   funcionando (o app não quebra).
+
+**PWA (híbrido — Android + iOS + desktop, um só código):** o app é um PWA
+(`vite-plugin-pwa`, manifesto + service worker, `display: standalone`,
+ícones 192/512 + maskable, `apple-touch-icon` para o iOS). Instalável no
+Chrome (Android) e no Safari (iOS, "Adicionar à Tela de Início"), responsivo
+(`viewport` com `viewport-fit=cover`), e o login funciona nos navegadores
+móveis dos dois sistemas (o Auth é o mesmo — Supabase — em todos). A
+instalação em aparelho real (Android Chrome + iOS Safari) é um teste manual
+a confirmar no aparelho (o manifesto + o service worker já estão validados
+no build).
