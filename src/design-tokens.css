@@ -1,0 +1,45 @@
+/* ==========================================================================
+   Design system — Chico Aí
+   CORES DA BANDEIRA DE FRANCISCO DUMONT/MG (oficiais, extraídas da foto da
+   bandeira enviada pelo Manoel em 06/12/2026, por amostragem de pixels).
+   Esta paleta SUBSTITUI a identidade anterior (verde-folha + âmbar sobre
+   creme). Fonte mantida: Nunito.
+   --------------------------------------------------------------------------
+   Este arquivo REGISTRA os tokens. A aplicação das cores às telas faz parte
+   do redesenho do app, que aguarda as diretrizes visuais do Manoel — por
+   isso este arquivo ainda NÃO é importado pelo app (não tocar no visual
+   até o redesenho).
+   ========================================================================== */
+
+:root {
+  /* AZUL — campo da bandeira. Cor principal (fundo, cabeçalhos, primários). */
+  --chico-azul: #007bc1;
+
+  /* VERDE — a cruz da bandeira. Cor secundária (destaques, confirmações,
+     disponibilidade). */
+  --chico-verde: #00913c;
+
+  /* BRANCO — fundo e texto sobre azul/verde. */
+  --chico-branco: #ffffff;
+
+  /* DOURADO — faixa e tocha do brasão. Acento para destaques e CTAs
+     (amarelo-dourado harmônico com o azul e o verde). */
+  --chico-dourado: #f2b705;
+
+  /* AZUL-CÉU — fundo do escudo. Cor de apoio (ícones, detalhes, estados
+     informativos). */
+  --chico-ceu: #0bc6f9;
+
+  /* Tipografia (mantida). */
+  --chico-fonte: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Derivados (para uso no redesenho — tons da mesma família). */
+  --chico-azul-escuro: #005a8c; /* azul principal escurecido (hover/ativo) */
+  --chico-verde-escuro: #006e2d; /* verde secundário escurecido */
+  --chico-dourado-escuro: #c78f04; /* dourado escurecido (texto sobre claro) */
+  --chico-fundo: #f4f8fb; /* fundo claro azulado (derivado do azul + branco) */
+  --chico-texto: #12303f; /* texto principal (azul bem escuro, quase preto) */
+  --chico-texto-suave: #4a6b7c; /* texto secundário */
+  --chico-borda: #d7e5ee; /* bordas e divisórias */
+  --chico-erro: #c0392b; /* erro (fora da paleta — semântico, não de marca) */
+}
