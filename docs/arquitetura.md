@@ -61,11 +61,24 @@
 - **Auditoria append-only** (`audit_log` — quem, o quê, quando; só a lista de
   colunas alteradas, nunca valores) + `complaint_events` (linha do tempo da
   reclamação) + `subscription_events` (cobrança).
-- **Migrations idempotentes** (`supabase/migrations/001–012`), aplicadas pelo
+- **Migrations idempotentes** (`supabase/migrations/001–016`), aplicadas pelo
   workflow `.github/workflows/migrate-supabase.yml` (manual, via psql no
   pooler). Cada arquivo é transacional (falha desfaz o arquivo inteiro).
   Rollback: restaurar o backup do Supabase (Free tem backup diário) ou
   reverter o arquivo SQL manualmente. Não há "down migration".
+- **Rate limiting em nível de aplicação** (B8): o Free não tem limitador de
+  plataforma nas Edge Functions — o limitador vive no banco (migração 014:
+  tabela `rate_limit_buckets` + RPC `check_rate_limit`, janela fixa de
+  60 s; excedeu → 429 com `Retry-After`). Limites: preferência 10/min por
+  usuário, assinatura 5/min, reembolso 5/min, webhooks 120/min por IP.
+- **Backup por exportação periódica** (B12): PITR é pago — o backup gratuito
+  é o `pg_dump` diário (`.github/workflows/backup-export.yml`, artefato com
+  retenção de 7 dias, registro em `docs/backup-registros.md`). RPO 24 h,
+  RTO ~1 h. O restore ainda não foi testado (sem segundo projeto).
+- **Limpeza de dados de teste** (migração 013): remove os 5 comércios
+  "Lanchonete E2E" do catálogo ao vivo + a função `cleanup_e2e_business()`
+  (só admin, só `fonte='e2e'`) que o E2E chama ao final de cada run — nenhuma
+  run futura deixa lixo no catálogo.
 
 ## Tabelas (resumo)
 
@@ -79,6 +92,7 @@
 | Assinatura | `subscription_events` (em `businesses`: `plano_status`, `plano_ate`, `mp_preapproval_id`) |
 | Suporte | `help_articles` (5), `support_tickets` |
 | Auditoria | `audit_log`, `registrations`, `events` |
+| Segurança | `rate_limit_buckets` (rate limiting das Edge Functions, 014) |
 
 O ERD completo (Mermaid) e o detalhe de cada tabela estão em
 `supabase/SCHEMA.md`.
@@ -87,14 +101,23 @@ O ERD completo (Mermaid) e o detalhe de cada tabela estão em
 
 | Função | O que faz |
 |---|---|
-| `create-mp-preference` | Cria a preferência de checkout do Mercado Pago (cartão online). Lê o access token do comerciante no Vault (service_role). Idempotente (devolve a preferência existente). Retry com backoff. CORS restrito à origem do app. |
-| `mp-webhook` | Recebe as notificações do MP, valida o `x-signature` (HMAC-SHA256) contra os segredos de todos os comércios, busca o pagamento (retry), atualiza o pedido. Idempotente. Erro transitório → HTTP 500 (o MP reenvia); permanente → 200. |
-| `create-mp-subscription` | Cria a assinatura mensal (R$ 29) — o plano (1×) + a preapproval do comerciante (init_point para ele autorizar: cartão ou Pix Automático). Idempotente. |
-| `mp-subscription-webhook` | Recebe as notificações de assinatura do MP (valida HMAC), atualiza `plano_status`/`plano_ate` do comércio e registra em `subscription_events`. |
+| `create-mp-preference` | Cria a preferência de checkout do Mercado Pago (cartão online). Lê o access token do comerciante no Vault (service_role). Idempotente (devolve a preferência existente). Retry com backoff. CORS restrito à origem do app. Rate limiting: 10/min por usuário. |
+| `mp-webhook` | Recebe as notificações do MP, valida o `x-signature` (HMAC-SHA256) contra os segredos de todos os comércios, busca o pagamento (retry), atualiza o pedido. Idempotente. Erro transitório → HTTP 500 (o MP reenvia); permanente → 200. Rate limiting: 120/min por IP. Allowlist de IP opcional (`MP_WEBHOOK_IP_ALLOWLIST`). |
+| `create-mp-subscription` | Cria a assinatura mensal (R$ 29) — o plano (1×) + a preapproval do comerciante (init_point para ele autorizar: cartão ou Pix Automático). Idempotente. Rate limiting: 5/min por usuário. |
+| `mp-subscription-webhook` | Recebe as notificações de assinatura do MP (valida HMAC), atualiza `plano_status`/`plano_ate` do comércio e registra em `subscription_events`. Rate limiting: 120/min por IP. Allowlist de IP opcional (`MP_SUBSCRIPTION_WEBHOOK_IP_ALLOWLIST`). |
+| `mp-refund` | Executa o reembolso consensual no MP (`POST /v1/payments/{id}/refunds`, valor parcial = o item). Só com os dois consentimentos registrados na reclamação (`devolucao_status='pendente'`, `devolucao_forma='mp_estorno'`); só o dono do comércio ou admin. Idempotente em duas camadas (refund_id gravado + `X-Idempotency-Key` por reclamação). O pedido vai para `reembolsado` quando ainda está `em_disputa`. Rate limiting: 5/min por usuário. |
 
-**Deploy (pendente):** precisa da `service_role key` (painel Supabase →
-Settings → API) e de um access token do Supabase (`sbp_`, Account →
-Access Tokens) — ou deploy pelo painel. Ver `supabase/README.md` §9.
+**Rate limiting (todas as 5):** em nível de aplicação, no banco (migração
+014 — `rate_limit_buckets` + `check_rate_limit`); o Free não tem limitador
+de plataforma. **Allowlist de IP:** só nos 2 webhooks e só se a variável de
+ambiente estiver configurada; as funções chamadas pelo app não podem ter
+allowlist (o cliente chama de qualquer IP). **Deploy (pendente):** precisa
+da `service_role key` (painel Supabase → Settings → API) e de um access
+token do Supabase (`sbp_`, Account → Access Tokens) — ou deploy pelo
+painel. Ver `supabase/README.md` §9. **Authorization-then-capture
+(avaliado 2026-12-06):** NÃO viável no Checkout Pro atual (preferência) —
+o modelo em vigor continua sendo captura na aprovação + cupom/crédito se o
+pedido já pago for cancelado. Ver `docs/seguranca.md` (subitem Pagamentos).
 
 ## Realtime (ao vivo)
 
@@ -110,7 +133,8 @@ som de notificação (ver `src/utils/som-notificacao.ts`).
 |---|---|
 | `ci.yml` | Em todo push/PR (testes, lint, build). |
 | `pages.yml` | Deploy do PWA no GitHub Pages (injeta `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` dos Secrets). |
-| `migrate-supabase.yml` | Manual (`workflow_dispatch`, opcional `admin_uuid` para o bootstrap do primeiro admin). Aplica 001–012 + verifica (RLS, políticas, categorias, funções, bucket, GRANTs, Realtime). |
+| `migrate-supabase.yml` | Manual (`workflow_dispatch`, opcional `admin_uuid` para o bootstrap do primeiro admin). Aplica 001–016 + verifica (RLS, políticas, categorias, funções, bucket, GRANTs, Realtime). |
+| `backup-export.yml` | Todo dia, 03:00 UTC (cron) + manual. Exporta o banco com `pg_dump` (schemas `public` + `auth`), guarda o artefato 7 dias e registra em `docs/backup-registros.md`. RPO 24 h, RTO ~1 h. |
 | `complaint-defaults.yml` | 1×/hora (cron) — chama `apply_complaint_defaults()` (reclamações sem resposta em 2h recebem a opção padrão). |
 
 ## Amarração (como tudo se liga)
