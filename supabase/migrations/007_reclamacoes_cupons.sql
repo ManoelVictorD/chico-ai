@@ -80,7 +80,11 @@ create table if not exists public.coupons (
     check (status in ('ativo', 'usado', 'expirado', 'cancelado')),
   usado_em timestamptz,
   order_id_origem text references public.orders (id) on delete set null,
-  complaint_id text references public.complaints (id) on delete set null,
+  -- Reclamação que gerou o cupom. A FK é criada DEPOIS da tabela complaints
+  (ver §2.5) — coupons e complaints têm FKs circulares (coupons.complaint_id
+  ↔ complaints.cupom_id), então uma das duas tem que ser adicionada por
+  ALTER TABLE depois que as duas tabelas existem.
+  complaint_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   -- Um tipo usa um valor: percentual usa valor_percentual, fixo usa valor_centavos.
@@ -172,6 +176,22 @@ create index if not exists complaints_prazo_idx
   on public.complaints (prazo_resposta_ate) where status in ('aberta', 'reaberta');
 
 alter table public.complaints enable row level security;
+
+-- ============ 2.5. FK circular coupons.complaint_id ============
+-- coupons e complaints têm FKs circulares (coupons.complaint_id ↔
+-- complaints.cupom_id). A FK de complaints.cupom_id já está no CREATE TABLE
+-- (coupons existe); a FK de coupons.complaint_id só pode ser criada AGORA
+-- (complaints existe). Idempotente (só cria se não existir).
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'coupons_complaint_id_fkey'
+  ) then
+    alter table public.coupons
+      add constraint coupons_complaint_id_fkey
+        foreign key (complaint_id) references public.complaints (id) on delete set null;
+  end if;
+end $$;
 
 -- Ler: o cliente da reclamação, o dono do comércio, ou admin.
 drop policy if exists "complaints_select_parties" on public.complaints;
