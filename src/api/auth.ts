@@ -4,9 +4,9 @@
 // há pedido, favorito nem cadastro de comerciante.
 //
 // Cadastro do usuário (estilo iFood): nome, e-mail, telefone e endereço
-// de entrega; senha forte (mín. 8 caracteres, com letra e número).
-// Recuperação de senha por e-mail (link do Supabase). Edição de perfil
-// (nome, telefone, endereço) na tela da conta.
+// de entrega; senha forte (mín. 12 caracteres, com letra e número —
+// baseline de segurança B1). Recuperação de senha por e-mail (link do
+// Supabase). Edição de perfil (nome, telefone, endereço) na tela da conta.
 // OTP por WhatsApp/telefone NÃO cabe no free tier do Supabase (exige
 // Twilio pago) — registrado em docs/architecture.md como limitação
 // honesta do free tier.
@@ -181,6 +181,18 @@ export async function resetPassword(email: string): Promise<void> {
 }
 
 /**
+ * Troca de senha de quem já está logado. A mesma política do cadastro
+ * (mín. 12 caracteres, letra + número — baseline B1) vale aqui.
+ */
+export async function changePassword(newPassword: string): Promise<void> {
+  const client = getSupabase();
+  if (!client) throw new Error('Supabase não configurado.');
+  validatePassword(newPassword);
+  const { error } = await client.auth.updateUser({ password: newPassword });
+  if (error) throw new Error(traduzirErroAuth(error.message));
+}
+
+/**
  * Login com Google (OAuth 2.0 — provedor habilitado no Supabase Auth).
  * O usuário autoriza no Google (nenhuma senha é compartilhada com o app) e
  * o Supabase gerencia os tokens. O perfil é criado pelo mesmo trigger
@@ -223,9 +235,14 @@ export async function signInWithEmailLink(email: string): Promise<void> {
   if (error) throw new Error(traduzirErroAuth(error.message));
 }
 
-function validatePassword(password: string): void {
-  if (password.length < 8) {
-    throw new Error('A senha precisa de no mínimo 8 caracteres.');
+/** Política de senha (baseline B1) — exportada para teste. */
+export function validatePassword(password: string): void {
+  // Baseline B1: senha mínima de 12 caracteres (antes: 8). Vale para
+  // CADASTRO e TROCA de senha — o login existente não quebra (quem já tem
+  // senha de 8 caracteres continua entrando; a regra só barra senha nova
+  // fraca). O E2E já usa senha de 12+ caracteres ('Teste2e-2026!').
+  if (password.length < 12) {
+    throw new Error('A senha precisa de no mínimo 12 caracteres.');
   }
   if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
     throw new Error('A senha precisa ter letra e número.');

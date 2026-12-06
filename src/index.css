@@ -1,22 +1,29 @@
-/* Chico Aí — identidade própria: acolhedora, acessível, amigável.
- * Verde folha (feira/mercado) + âmbar (oferta) sobre creme quente.
- * Texto grande (base 18px), botões grandes (mín. 52px), contraste alto,
- * poucos passos até o contato. Fonte Nunito Variable EMPACOTADA no app
- * (sem CDN — o app tem que carregar em 3G). */
+/* Chico Aí — cores da bandeira de Francisco Dumont/MG (oficiais — ver
+ * src/design-tokens.css, fonte da verdade da paleta). Azul #007BC1 é a cor
+ * PRIMÁRIA visível (cabeçalho, botões, destaques); verde #00913C marca
+ * confirmação/disponibilidade; dourado #F2B705 é o acento; azul-céu
+ * #0BC6F9 é o apoio. Texto grande (base 18px), botões grandes (mín. 52px),
+ * contraste alto, poucos passos até o contato. Fonte Nunito Variable
+ * EMPACOTADA no app (sem CDN — o app tem que carregar em 3G). */
 
 :root {
-  --green: #1e6b3c;
-  --green-dark: #14532d;
-  --green-deep: #0e3d21;
-  --green-soft: #e6f2ea;
-  --amber: #e8a317;
-  --amber-dark: #9a6206;
-  --amber-soft: #fdf3d7;
-  --bg: #faf7f2;
+  --primary: #007bc1;
+  --primary-dark: #005a8c;
+  --primary-deep: #004165;
+  --primary-soft: #e1f0f9;
+  --green: #00913c;
+  --green-dark: #006e2d;
+  --green-deep: #005423;
+  --green-soft: #e2f4e9;
+  --amber: #f2b705;
+  --amber-dark: #c78f04;
+  --amber-soft: #fdf6d8;
+  --sky: #0bc6f9;
+  --bg: #f4f8fb;
   --surface: #ffffff;
-  --text: #1f2937;
-  --muted: #5f6b7a;
-  --border: #e5ddd0;
+  --text: #12303f;
+  --muted: #4a6b7c;
+  --border: #d7e5ee;
   --danger: #b3261e;
   --radius: 16px;
   --radius-lg: 20px;
@@ -26,6 +33,18 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Tamanho padrão dos ícones SVG (24×24, viewBox 0 0 24 24). Sem esta regra,
+ * o SVG sem width/height usa o tamanho padrão do navegador (300×150) e o
+ * ícone sai gigante e cortado dentro de botões e chips — foi o que
+ * acontecia no botão "Ligar" dos cartões do catálogo e no "Aberto agora".
+ * As regras mais específicas abaixo (.cat-card .icon, .bottom-nav .icon,
+ * .qty-btn .icon) continuam valendo onde o tamanho é outro. */
+.icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
 }
 
 html {
@@ -44,7 +63,7 @@ body {
 }
 
 a {
-  color: var(--green);
+  color: var(--primary);
 }
 
 button {
@@ -66,11 +85,15 @@ textarea {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  padding-bottom: 84px; /* espaço para a navegação inferior */
+  /* Espaço para a navegação inferior FIXA (64px + safe-area do aparelho).
+   * Sem o safe-area, em aparelhos com barra de gestos a navegação cobre as
+   * últimas linhas do rodapé — a frase final aparecia cortada no meio da
+   * palavra ("cada comércio é cadastra…"). */
+  padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
 }
 
 .header {
-  background: linear-gradient(135deg, var(--green) 0%, var(--green-dark) 60%, var(--green-deep) 100%);
+  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 60%, var(--primary-deep) 100%);
   color: #fff;
   padding: 20px 20px 18px;
   position: sticky;
@@ -122,9 +145,9 @@ textarea {
 }
 
 .search input:focus {
-  outline: 3px solid var(--green);
+  outline: 3px solid var(--primary);
   outline-offset: 1px;
-  border-color: var(--green);
+  border-color: var(--primary);
 }
 
 .btn {
@@ -144,13 +167,13 @@ textarea {
 }
 
 .btn-primary {
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   width: 100%;
 }
 
 .btn-primary:active {
-  background: var(--green-dark);
+  background: var(--primary-dark);
 }
 
 .btn-whatsapp {
@@ -165,8 +188,8 @@ textarea {
 
 .btn-outline {
   background: var(--surface);
-  border-color: var(--green);
-  color: var(--green);
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 .btn-ghost {
@@ -229,8 +252,8 @@ textarea {
 }
 
 .chip[aria-pressed='true'] {
-  background: var(--green);
-  border-color: var(--green);
+  background: var(--primary);
+  border-color: var(--primary);
   color: #fff;
 }
 
@@ -255,13 +278,13 @@ textarea {
 }
 
 .cat-card:active {
-  border-color: var(--green);
+  border-color: var(--primary);
 }
 
 .cat-card .icon {
   width: 40px;
   height: 40px;
-  color: var(--green);
+  color: var(--primary);
 }
 
 .cat-card .name {
@@ -363,7 +386,7 @@ textarea {
 }
 
 .detail-hero {
-  background: linear-gradient(135deg, var(--green) 0%, var(--green-dark) 60%, var(--green-deep) 100%);
+  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 60%, var(--primary-deep) 100%);
   color: #fff;
   border-radius: var(--radius-lg);
   padding: 20px;
@@ -441,9 +464,9 @@ textarea {
 .form input:focus,
 .form select:focus,
 .form textarea:focus {
-  outline: 3px solid var(--green);
+  outline: 3px solid var(--primary);
   outline-offset: 1px;
-  border-color: var(--green);
+  border-color: var(--primary);
 }
 
 .field-error {
@@ -528,7 +551,7 @@ textarea {
 }
 
 .bottom-nav a[aria-current='page'] {
-  color: var(--green);
+  color: var(--primary);
 }
 
 .bottom-nav .icon {
@@ -542,7 +565,7 @@ textarea {
   gap: 6px;
   background: none;
   border: 0;
-  color: var(--green);
+  color: var(--primary);
   font-weight: 700;
   font-size: 1rem;
   padding: 8px 0;
@@ -647,8 +670,8 @@ textarea {
   align-items: center;
   gap: 4px;
   flex: none;
-  background: var(--green-soft);
-  border: 2px solid var(--green);
+  background: var(--primary-soft);
+  border: 2px solid var(--primary);
   border-radius: 999px;
   padding: 4px;
 }
@@ -661,12 +684,12 @@ textarea {
   height: 44px;
   border: 0;
   border-radius: 50%;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
 }
 
 .qty-btn:active {
-  background: var(--green-dark);
+  background: var(--primary-dark);
 }
 
 .qty-btn .icon {
@@ -739,7 +762,7 @@ textarea {
   width: 24px;
   height: 24px;
   margin: 2px 0 0;
-  accent-color: var(--green);
+  accent-color: var(--primary);
   flex: none;
 }
 
@@ -754,9 +777,9 @@ textarea {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 88px;
+  bottom: calc(104px + env(safe-area-inset-bottom, 0px));
   max-width: calc(100% - 32px);
-  background: var(--green-dark);
+  background: var(--primary-dark);
   color: #fff;
   font-weight: 700;
   border-radius: 999px;
@@ -766,8 +789,28 @@ textarea {
   text-align: center;
 }
 
+/* Indicador de carregamento (estado "Abrindo…" — nunca a tela de
+ * "Configuração pendente" quando o back-end está configurado). */
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--primary-soft);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     scroll-behavior: auto !important;
+  }
+  .spinner {
+    animation: none;
   }
 }

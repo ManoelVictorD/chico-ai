@@ -5,10 +5,11 @@
    Esta paleta SUBSTITUI a identidade anterior (verde-folha + âmbar sobre
    creme). Fonte mantida: Nunito.
    --------------------------------------------------------------------------
-   Este arquivo REGISTRA os tokens. A aplicação das cores às telas faz parte
-   do redesenho do app, que aguarda as diretrizes visuais do Manoel — por
-   isso este arquivo ainda NÃO é importado pelo app (não tocar no visual
-   até o redesenho).
+   Este arquivo REGISTRA os tokens (fonte da verdade da paleta) e É
+   importado pelo app (main.tsx). O index.css mapeia os tokens para as
+   variáveis de uso (--primary etc.). O redesenho completo do layout
+   aguarda as diretrizes visuais do Manoel — as cores já aplicadas são as
+   da bandeira, sem mudar a estrutura das telas.
    ========================================================================== */
 
 :root {

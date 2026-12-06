@@ -48,6 +48,9 @@ export default defineConfig({
         // Sem navegação offline para rotas desconhecidas: o app é uma SPA
         // com hash routing, então o index.html cobre todas as telas.
         navigateFallback: 'index.html',
+        // Handler de Web Push (public/push-sw.js): mostra a notificação
+        // quando um push chega, mesmo com o app fechado.
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

@@ -399,6 +399,8 @@ function OrderList({
     // — primeiro resolve-se a reclamação (o comerciante decide) ou o problema.
     em_disputa: null,
     problema_na_entrega: null,
+    // Reembolsado é estado final (a devolução consensual já foi executada).
+    reembolsado: null,
   };
   if (orders.length === 0) {
     return (

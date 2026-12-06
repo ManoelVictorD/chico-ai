@@ -2,11 +2,11 @@
 // A conta é OBRIGATÓRIA para pedir, favoritar e gerenciar um comércio
 // (como no iFood: navegar no diretório é livre, mas pedir e vender
 // exigem conta). Cadastro estilo iFood: nome, e-mail, telefone e
-// endereço de entrega; senha forte (mín. 8 caracteres, letra + número).
+// endereço de entrega; senha forte (mín. 12 caracteres, letra + número).
 // Recuperação de senha por e-mail (link do Supabase).
 
 import { useState } from 'react';
-import { getCurrentUser, resetPassword, signIn, signInWithEmailLink, signInWithGoogle, signUp, signOut, updateProfile, type AuthUser } from '../api/auth';
+import { getCurrentUser, resetPassword, signIn, signInWithEmailLink, signInWithGoogle, signUp, signOut, updateProfile, changePassword, type AuthUser } from '../api/auth';
 import { profileSchema } from '../api/validation';
 import { SectionTitle } from '../components/ui';
 import { somAtivo, definirSomAtivo } from '../utils/som-notificacao';
@@ -183,7 +183,7 @@ export function AuthView({
           <>
             <label htmlFor="a-senha">
               Senha *
-              <span className="hint">Mínimo 8 caracteres, com letra e número.</span>
+              <span className="hint">Mínimo 12 caracteres, com letra e número.</span>
             </label>
             <input
               id="a-senha"
@@ -252,6 +252,10 @@ function ProfileEditor({
   const [endereco, setEndereco] = useState(user.endereco ?? '');
   const [enderecoComplemento, setEnderecoComplemento] = useState(user.endereco_complemento ?? '');
   const [enderecoReferencia, setEnderecoReferencia] = useState(user.endereco_referencia ?? '');
+  const [novaSenha, setNovaSenha] = useState('');
+  const [confirmaSenha, setConfirmaSenha] = useState('');
+  const [senhaMsg, setSenhaMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [trocandoSenha, setTrocandoSenha] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -276,6 +280,26 @@ function ProfileEditor({
       setError(err instanceof Error ? err.message : 'Não foi possível salvar o perfil.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setSenhaMsg(null);
+    if (novaSenha !== confirmaSenha) {
+      setSenhaMsg({ ok: false, texto: 'A confirmação não bate com a nova senha.' });
+      return;
+    }
+    setTrocandoSenha(true);
+    try {
+      await changePassword(novaSenha);
+      setNovaSenha('');
+      setConfirmaSenha('');
+      setSenhaMsg({ ok: true, texto: 'Senha trocada.' });
+    } catch (err) {
+      setSenhaMsg({ ok: false, texto: err instanceof Error ? err.message : 'Não foi possível trocar a senha.' });
+    } finally {
+      setTrocandoSenha(false);
     }
   }
 
@@ -327,6 +351,18 @@ function ProfileEditor({
         <input id="p-referencia" value={enderecoReferencia} onChange={(e) => setEnderecoReferencia(e.target.value)} placeholder="Ex.: Perto da praça" maxLength={120} />
         <button type="submit" className="btn btn-primary" style={{ marginTop: 20 }} disabled={busy}>
           {busy ? 'Salvando…' : 'Salvar meus dados'}
+        </button>
+      </form>
+
+      <form className="form" onSubmit={handleChangePassword} noValidate style={{ marginTop: 16 }}>
+        <SectionTitle title="Trocar senha" sub="Mínimo 12 caracteres, com letra e número." />
+        {senhaMsg ? <p className={senhaMsg.ok ? 'form-ok' : 'form-error'}>{senhaMsg.texto}</p> : null}
+        <label htmlFor="p-nova-senha">Nova senha *</label>
+        <input id="p-nova-senha" type="password" value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} placeholder="Nova senha" autoComplete="new-password" />
+        <label htmlFor="p-confirma-senha">Confirmar a nova senha *</label>
+        <input id="p-confirma-senha" type="password" value={confirmaSenha} onChange={(e) => setConfirmaSenha(e.target.value)} placeholder="Repita a nova senha" autoComplete="new-password" />
+        <button type="submit" className="btn btn-outline" style={{ marginTop: 20 }} disabled={trocandoSenha}>
+          {trocandoSenha ? 'Trocando…' : 'Trocar minha senha'}
         </button>
       </form>
 

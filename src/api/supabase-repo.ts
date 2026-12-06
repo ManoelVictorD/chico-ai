@@ -9,7 +9,7 @@ import { getSupabase } from '../lib/supabase';
 import { buildPixPayload } from '../lib/pix';
 import { isOpenNow } from '../lib/hours';
 import { searchBusinesses } from '../lib/search';
-import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type Complaint, type ComplaintCategory, type ComplaintEvent, type ComplaintResolutionOption, type Coupon, type Courier, type Delivery, type DeliveryStatus, type DeliveryType, type MerchantRegistration, type Offer, type Order, type OrderMessage, type OrderStatus, type Product, type Promotion } from '../lib/types';
+import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type Complaint, type ComplaintCategory, type ComplaintEvent, type ComplaintResolutionOption, type Coupon, type Courier, type CourierLocation, type Delivery, type DeliveryStatus, type DeliveryType, type HelpArticle, type MerchantRegistration, type Offer, type Order, type OrderMessage, type OrderStatus, type OrderStatusHistory, type PrecoVigente, type Product, type Promotion, type PushSubscriptionRecord, type SupportTicket } from '../lib/types';
 import { courierSchema, formatPhoneE164, merchantRegistrationSchema, offerSchema, productSchema, type CourierInput, type MerchantRegistrationInput, type OfferInput, type ProductInput as ProductValidationInput } from './validation';
 import type { DirectoryRepository, PlaceOrderInput, PlaceOrderResult, ProductInput } from './repository';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -122,6 +122,7 @@ function toOrder(row: Record<string, unknown>): Order {
     mp_status: (row.mp_status as string | null) ?? null,
     cupom_codigo: (row.cupom_codigo as string | null) ?? null,
     desconto_centavos: (row.desconto_centavos as number) ?? 0,
+    recebimento_confirmado_em: (row.recebimento_confirmado_em as string | null) ?? null,
     status: row.status as Order['status'],
     criado_em: row.created_at as string,
     atualizado_em: row.updated_at as string,
@@ -218,6 +219,7 @@ function toDelivery(row: Record<string, unknown>): Delivery {
     business_id: row.business_id as string,
     tipo: row.tipo as Delivery['tipo'],
     status: row.status as Delivery['status'],
+    codigo_retirada: (row.codigo_retirada as string | null) ?? null,
     retirado_em: (row.retirado_em as string | null) ?? null,
     entregue_em: (row.entregue_em as string | null) ?? null,
     criado_em: row.created_at as string,
@@ -502,6 +504,45 @@ export class SupabaseRepository implements DirectoryRepository {
     if (error) throw new Error(`Falha ao atualizar pedido: ${error.message}`);
   }
 
+  async getOrder(orderId: string): Promise<Order | null> {
+    const { data, error } = await this.client()
+      .from('orders')
+      .select('*')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (error) throw new Error(`Falha ao carregar o pedido: ${error.message}`);
+    return data ? toOrder(data as Record<string, unknown>) : null;
+  }
+
+  async listOrderStatusHistory(orderId: string): Promise<OrderStatusHistory[]> {
+    const { data, error } = await this.client()
+      .from('order_status_history')
+      .select('*')
+      .eq('order_id', orderId)
+      .order('criado_em', { ascending: true });
+    if (error) throw new Error(`Falha ao carregar o histórico do pedido: ${error.message}`);
+    return (data ?? []).map((r) => ({
+      id: r.id as number,
+      order_id: r.order_id as string,
+      status_anterior: (r.status_anterior as string | null) ?? null,
+      status_novo: r.status_novo as string,
+      detalhe: (r.detalhe as string | null) ?? null,
+      ator: (r.ator as string | null) ?? null,
+      criado_em: r.criado_em as string,
+    }));
+  }
+
+  async confirmReceipt(orderId: string): Promise<void> {
+    const { error } = await this.client().rpc('confirm_receipt', { p_order_id: orderId });
+    if (error) throw new Error(`Falha ao confirmar o recebimento: ${error.message}`);
+  }
+
+  async complaintOptions(categoria: ComplaintCategory): Promise<ComplaintResolutionOption[]> {
+    const { data, error } = await this.client().rpc('complaint_options', { p_categoria: categoria });
+    if (error) throw new Error(`Falha ao listar as opções de resolução: ${error.message}`);
+    return (data ?? []) as ComplaintResolutionOption[];
+  }
+
   // ============ Chat do pedido (cliente ↔ comerciante) ============
   // Decisão do Manoel (~14:51): chat dentro do app AGORA, lado a lado com o
   // WhatsApp. Só texto (v1), vinculado ao pedido, tempo real via Realtime.
@@ -746,6 +787,169 @@ export class SupabaseRepository implements DirectoryRepository {
     if (error) throw new Error(`Falha ao excluir promoção: ${error.message}`);
   }
 
+  async getPrecoVigente(productId: string): Promise<PrecoVigente> {
+    const { data, error } = await this.client().rpc('preco_vigente', { p_product_id: productId });
+    if (error) throw new Error(`Falha ao consultar o preço vigente: ${error.message}`);
+    const row = (data as { preco_centavos: number; preco_original_centavos: number; promocao_id: string | null }[] | null)?.[0];
+    if (!row) throw new Error('Produto não encontrado.');
+    return {
+      preco_centavos: row.preco_centavos,
+      preco_original_centavos: row.preco_original_centavos,
+      promocao_id: row.promocao_id,
+    };
+  }
+
+  async listActivePromotionsOfBusiness(businessId: string): Promise<{ promotion: Promotion; productName: string }[]> {
+    const now = new Date().toISOString();
+    const { data, error } = await this.client()
+      .from('promotions')
+      .select('*, products(nome)')
+      .eq('business_id', businessId)
+      .eq('ativo', true)
+      .lte('data_inicio', now)
+      .gt('data_fim', now)
+      .order('data_inicio', { ascending: false });
+    if (error) throw new Error(`Falha ao listar promoções: ${error.message}`);
+    const out: { promotion: Promotion; productName: string }[] = [];
+    for (const row of data ?? []) {
+      const prod = (row as Record<string, unknown>).products as { nome?: string } | null;
+      out.push({ promotion: toPromotion(row as Record<string, unknown>), productName: prod?.nome ?? 'Produto' });
+    }
+    return out;
+  }
+
+  // ============ Ajuda e suporte ============
+  // Artigos da central de ajuda (help_articles) + abertura de ticket
+  // (support_tickets). O atendimento é HUMANO em v1 — o campo atendido_por
+  // já existe para o time de agentes de IA (futuro, nada construído).
+
+  async listHelpArticles(): Promise<HelpArticle[]> {
+    const { data, error } = await this.client()
+      .from('help_articles')
+      .select('*')
+      .eq('ativo', true)
+      .order('ordem', { ascending: true });
+    if (error) throw new Error(`Falha ao carregar a ajuda: ${error.message}`);
+    return (data ?? []).map((r) => ({
+      id: r.id as string,
+      slug: r.slug as string,
+      titulo: r.titulo as string,
+      conteudo: r.conteudo as string,
+      categoria: r.categoria as string,
+      ordem: r.ordem as number,
+    }));
+  }
+
+  async createSupportTicket(
+    assunto: string,
+    mensagem: string,
+    canal: 'app' | 'whatsapp' | 'email',
+    businessId?: string | null,
+  ): Promise<SupportTicket> {
+    const { data: session } = await this.client().auth.getSession();
+    if (!session.session) throw new Error('Entre com sua conta para pedir suporte.');
+    const a = assunto.trim();
+    const m = mensagem.trim();
+    if (a.length < 2 || a.length > 120) throw new Error('O assunto precisa ter de 2 a 120 caracteres.');
+    if (m.length < 2) throw new Error('Descreva o que aconteceu (mín. 2 caracteres).');
+    const id = `TK-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const { data, error } = await this.client()
+      .from('support_tickets')
+      .insert({
+        id,
+        user_id: session.session.user.id,
+        business_id: businessId ?? null,
+        assunto: a,
+        mensagem: m,
+        canal,
+        status: 'aberto',
+        atendido_por: 'humano',
+      })
+      .select()
+      .single();
+    if (error || !data) throw new Error(`Falha ao abrir o ticket: ${error?.message ?? 'sem retorno'}`);
+    return {
+      id: data.id as string,
+      user_id: data.user_id as string,
+      business_id: (data.business_id as string | null) ?? null,
+      assunto: data.assunto as string,
+      mensagem: data.mensagem as string,
+      canal: data.canal as SupportTicket['canal'],
+      status: data.status as SupportTicket['status'],
+      atendido_por: data.atendido_por as SupportTicket['atendido_por'],
+      resposta: (data.resposta as string | null) ?? null,
+      criado_em: data.created_at as string,
+    };
+  }
+
+  async listMySupportTickets(): Promise<SupportTicket[]> {
+    const { data, error } = await this.client()
+      .from('support_tickets')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar seus tickets: ${error.message}`);
+    return (data ?? []).map((r) => ({
+      id: r.id as string,
+      user_id: r.user_id as string,
+      business_id: (r.business_id as string | null) ?? null,
+      assunto: r.assunto as string,
+      mensagem: r.mensagem as string,
+      canal: r.canal as SupportTicket['canal'],
+      status: r.status as SupportTicket['status'],
+      atendido_por: r.atendido_por as SupportTicket['atendido_por'],
+      resposta: (r.resposta as string | null) ?? null,
+      criado_em: r.created_at as string,
+    }));
+  }
+
+  // ============ Push (Web Push — assinatura do aparelho) ============
+
+  async savePushSubscription(subscription: {
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    userAgent?: string | null;
+  }): Promise<void> {
+    const { data: session } = await this.client().auth.getSession();
+    if (!session.session) throw new Error('Entre com sua conta para ativar as notificações.');
+    const { error } = await this.client()
+      .from('push_subscriptions')
+      .upsert(
+        {
+          user_id: session.session.user.id,
+          endpoint: subscription.endpoint,
+          p256dh: subscription.p256dh,
+          auth: subscription.auth,
+          user_agent: subscription.userAgent ?? null,
+          atualizado_em: new Date().toISOString(),
+        },
+        { onConflict: 'endpoint' },
+      );
+    if (error) throw new Error(`Falha ao salvar a assinatura de push: ${error.message}`);
+  }
+
+  async listMyPushSubscriptions(): Promise<PushSubscriptionRecord[]> {
+    const { data, error } = await this.client()
+      .from('push_subscriptions')
+      .select('id, endpoint, user_agent, criado_em')
+      .order('criado_em', { ascending: false });
+    if (error) throw new Error(`Falha ao listar as assinaturas de push: ${error.message}`);
+    return (data ?? []).map((r) => ({
+      id: r.id as string,
+      endpoint: r.endpoint as string,
+      user_agent: (r.user_agent as string | null) ?? null,
+      criado_em: r.criado_em as string,
+    }));
+  }
+
+  async removePushSubscription(endpoint: string): Promise<void> {
+    const { error } = await this.client()
+      .from('push_subscriptions')
+      .delete()
+      .eq('endpoint', endpoint);
+    if (error) throw new Error(`Falha ao desligar o push: ${error.message}`);
+  }
+
   // ============ Motoboys / entregas (modelo híbrido) ============
   // Decisão do Manoel (~14:21): entregador PRÓPRIO do comerciante OU
   // motoboy do POOL — os dois valem. Cadastro nasce 'pendente' e só o
@@ -965,6 +1169,40 @@ export class SupabaseRepository implements DirectoryRepository {
         { onConflict: 'delivery_id' },
       );
     if (error) throw new Error(`Falha ao enviar a posição: ${error.message}`);
+  }
+
+  async getCourierLocation(deliveryId: string): Promise<CourierLocation | null> {
+    const { data, error } = await this.client()
+      .from('courier_locations')
+      .select('*')
+      .eq('delivery_id', deliveryId)
+      .maybeSingle();
+    if (error) throw new Error(`Falha ao carregar a posição: ${error.message}`);
+    if (!data) return null;
+    return {
+      delivery_id: data.delivery_id as string,
+      courier_id: data.courier_id as string,
+      latitude: data.latitude as number,
+      longitude: data.longitude as number,
+      precisao_m: (data.precisao_m as number | null) ?? null,
+      atualizado_em: data.atualizado_em as string,
+    };
+  }
+
+  async confirmPickup(deliveryId: string, codigo: string): Promise<void> {
+    const { error } = await this.client().rpc('confirm_pickup', {
+      p_delivery_id: deliveryId,
+      p_codigo: codigo.trim(),
+    });
+    if (error) throw new Error(`Falha ao confirmar a retirada: ${error.message}`);
+  }
+
+  async confirmDelivery(deliveryId: string, codigo: string): Promise<void> {
+    const { error } = await this.client().rpc('confirm_delivery', {
+      p_delivery_id: deliveryId,
+      p_codigo: codigo.trim(),
+    });
+    if (error) throw new Error(`Falha ao confirmar a entrega: ${error.message}`);
   }
 
   async listFavorites(): Promise<Business[]> {

@@ -14,16 +14,29 @@ import type {
   BusinessEvent,
   CartItem,
   CategoryRecord,
+  Complaint,
+  ComplaintCategory,
+  ComplaintEvent,
+  ComplaintResolutionOption,
+  Coupon,
   Courier,
+  CourierLocation,
   Delivery,
   DeliveryStatus,
   DeliveryType,
+  HelpArticle,
   MerchantRegistration,
   Offer,
   Order,
+  OrderMessage,
   OrderStatus,
+  OrderStatusHistory,
   PaymentMethod,
+  PrecoVigente,
   Product,
+  Promotion,
+  PushSubscriptionRecord,
+  SupportTicket,
 } from '../lib/types';
 import type { CourierInput, MerchantRegistrationInput, OfferInput } from './validation';
 
@@ -94,7 +107,63 @@ export interface DirectoryRepository {
   placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResult>;
   listOrdersOfBusiness(businessId: string): Promise<Order[]>;
   listMyOrders(): Promise<Order[]>;
+  getOrder(orderId: string): Promise<Order | null>;
   updateOrderStatus(orderId: string, status: OrderStatus): Promise<void>;
+  /** Linha do tempo do pedido (histórico de status + confirmações). */
+  listOrderStatusHistory(orderId: string): Promise<OrderStatusHistory[]>;
+  /** Cliente confirma o recebimento (só quando o pedido está 'entregue'). */
+  confirmReceipt(orderId: string): Promise<void>;
+
+  // Chat do pedido (cliente ↔ comerciante, só texto, tempo real).
+  listOrderMessages(orderId: string): Promise<OrderMessage[]>;
+  sendOrderMessage(orderId: string, receiverId: string, conteudo: string): Promise<OrderMessage>;
+  markMessagesAsRead(orderId: string): Promise<void>;
+
+  // Reclamações (o comerciante decide; o padrão automático é a exceção).
+  openComplaint(orderId: string, categoria: ComplaintCategory, descricao: string, fotoUrl?: string | null, itemId?: string | null): Promise<string>;
+  /** Opções pré-definidas de resolução para a categoria (servidor). */
+  complaintOptions(categoria: ComplaintCategory): Promise<ComplaintResolutionOption[]>;
+  resolveComplaint(complaintId: string, opcao: ComplaintResolutionOption, mensagem?: string | null, valorCentavos?: number | null): Promise<void>;
+  confirmComplaintRefund(complaintId: string): Promise<void>;
+  rejectComplaintRefund(complaintId: string): Promise<void>;
+  reopenComplaint(complaintId: string, comentario?: string | null): Promise<void>;
+  confirmRefundSent(complaintId: string, comprovante?: string | null): Promise<void>;
+  listMyComplaints(): Promise<Complaint[]>;
+  listComplaintsOfBusiness(businessId: string): Promise<Complaint[]>;
+  listComplaintEvents(complaintId: string): Promise<ComplaintEvent[]>;
+
+  // Cupons (desconto — nunca retira dinheiro de ninguém).
+  listMyCoupons(): Promise<Coupon[]>;
+  listCouponsOfBusiness(businessId: string): Promise<Coupon[]>;
+
+  // Promoções (desconto % ou preço fixo, com início/fim e limite).
+  listPromotionsOfBusiness(businessId: string): Promise<Promotion[]>;
+  listActivePromotionsOfProduct(productId: string): Promise<Promotion[]>;
+  /** Promoções ativas de um comércio, com o nome do produto (para a seção de promoções do catálogo). */
+  listActivePromotionsOfBusiness(businessId: string): Promise<{ promotion: Promotion; productName: string }[]>;
+  addPromotion(businessId: string, input: {
+    productId: string;
+    tipo: 'percentual' | 'preco_fixo';
+    descontoPercentual?: number | null;
+    precoPromocionalCentavos?: number | null;
+    dataInicio: string;
+    dataFim: string;
+    limite?: number | null;
+  }): Promise<Promotion>;
+  setPromotionActive(promotionId: string, ativo: boolean): Promise<void>;
+  deletePromotion(promotionId: string): Promise<void>;
+  /** Preço vigente do produto no SERVIDOR (promocional se válido, senão o normal). */
+  getPrecoVigente(productId: string): Promise<PrecoVigente>;
+
+  // Ajuda e suporte (artigos + tickets; atendimento humano em v1).
+  listHelpArticles(): Promise<HelpArticle[]>;
+  createSupportTicket(assunto: string, mensagem: string, canal: 'app' | 'whatsapp' | 'email', businessId?: string | null): Promise<SupportTicket>;
+  listMySupportTickets(): Promise<SupportTicket[]>;
+
+  // Push (Web Push gratuito — Android/desktop; iOS só no PWA instalado 16.4+).
+  savePushSubscription(subscription: { endpoint: string; p256dh: string; auth: string; userAgent?: string | null }): Promise<void>;
+  listMyPushSubscriptions(): Promise<PushSubscriptionRecord[]>;
+  removePushSubscription(endpoint: string): Promise<void>;
 
   // Motoboys / entregas (modelo híbrido — decisão do Manoel, ~14:21).
   // O motoboy se cadastra (nasce 'pendente', admin aprova); o comerciante
@@ -136,6 +205,12 @@ export interface DirectoryRepository {
     longitude: number,
     precisaoM?: number | null,
   ): Promise<void>;
+  /** Posição atual do motoboy da entrega (null = sem posição agora). */
+  getCourierLocation(deliveryId: string): Promise<CourierLocation | null>;
+  /** Retirada confirmada com o código de 4 dígitos (motoboy). */
+  confirmPickup(deliveryId: string, codigo: string): Promise<void>;
+  /** Entrega confirmada com o código de 4 dígitos (motoboy). */
+  confirmDelivery(deliveryId: string, codigo: string): Promise<void>;
 
   // Favoritos
   listFavorites(): Promise<Business[]>;

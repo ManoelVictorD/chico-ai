@@ -3,15 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#007BC1" />
+    <meta
+      name="theme-color"
+      content="#007BC1"
+    />
     <!-- CSP via meta (o GitHub Pages não permite headers de servidor; o
          netlify.toml traz os headers completos para Netlify/Vercel).
          Permite: o próprio app, fontes empacotadas, imagens locais/data:,
-         wa.me/maps (links externos, não carregados inline) e o Supabase
+         wa.me/maps (links externos, não carregados inline), os tiles do
+         OpenStreetMap (mapa de rastreamento, sem chave) e o Supabase
          (quando configurado). Bloqueia: scripts inline, eval, objetos. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';"
     />
     <meta
       name="description"

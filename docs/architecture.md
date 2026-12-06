@@ -68,7 +68,7 @@ entram por cadastro do próprio comerciante, aprovado pelo admin.
 ## Cadastro (estilo iFood)
 
 - **Usuário:** nome, e-mail, telefone e endereço de entrega; senha forte
-  (mín. 8 caracteres, letra + número); login, recuperação de senha por
+  (mín. 12 caracteres, letra + número); login, recuperação de senha por
   e-mail e edição de perfil na tela da conta. Sem conta, dá para navegar
   no diretório e ver ofertas; pedir, favoritar e gerenciar comércio
   exigem conta.
@@ -142,3 +142,4 @@ logging; CI com auditoria bloqueante (alta/crítica) + Gitleaks + Trivy.
 - [ ] Testes E2E do fluxo de pedido (Playwright) + teste de carga no
       Supabase free.
 - [ ] OTP por WhatsApp quando houver orçamento (Twilio) — hoje é email.
+

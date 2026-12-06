@@ -13,7 +13,7 @@ A baseline completa está em `~/workspace/seguranca-baseline-projetos.md`
 
 | # | Item | Status | Evidência |
 |---|---|---|---|
-| B1 | Autenticação forte | PASS | E-mail + senha forte (mín. 8, letra + número) + confirmação de e-mail + Google OAuth 2.0. 2FA por SMS removido (decisão do Manoel); TOTP futuro/opcional. |
+| B1 | Autenticação forte | PASS | E-mail + senha forte (mín. 12, letra + número) + confirmação de e-mail + Google OAuth 2.0. 2FA por SMS removido (decisão do Manoel); TOTP futuro/opcional. |
 | B2 | RLS em TODAS as tabelas | PASS | RLS habilitado em todas as tabelas (001–008) + políticas por nível (anon só leitura pública; authenticated só os próprios dados; admin só via `admin_set_role`). Verificado via `pg_tables` + `pg_policies` no workflow de migração. |
 | B3 | TLS 1.2+ | PASS | Supabase impõe TLS (o pooler usa `PGSSLMODE=require`); o app é servido por HTTPS (GitHub Pages). |
 | B4 | Criptografia em repouso | PASS | Padrão do Supabase (disco criptografado, gerenciado). |
@@ -34,7 +34,7 @@ A baseline completa está em `~/workspace/seguranca-baseline-projetos.md`
 | MFA/2FA para a conta do painel Supabase | AÇÃO DO MANOEL | Ativar no painel (Account → Security → 2FA) — é um passo manual dele, não automatizável por mim. |
 | MFA/2FA para o admin do app (TOTP) | FUTURO/OPCIONAL | O Supabase Auth tem MFA (TOTP) gratuito e disponível, mas a UI de enrollment/desafio NÃO está construída. O 2FA por SMS foi REMOVIDO por decisão do Manoel (custo + suporte). |
 | Backups automáticos / PITR | PARCIAL | PITR NÃO disponível no Free (Pro). Alternativa gratuita implementada: exportação diária com `pg_dump` (`.github/workflows/backup-export.yml`, retenção 7 dias, registro em `docs/backup-registros.md`). RPO 24 h, RTO ~1 h. Restore ainda NÃO testado (sem segundo projeto). |
-| Endurecimento do Auth | PASS | Confirmação de e-mail obrigatória (padrão do Supabase); senha forte (mín. 8 + letra + número, validada no cliente e no Auth); expiração de sessão (padrão); proteção contra força bruta (rate limiting do Auth). |
+| Endurecimento do Auth | PASS | Confirmação de e-mail obrigatória (padrão do Supabase); senha forte (mín. 12 + letra + número, validada no cliente e no Auth); expiração de sessão (padrão); proteção contra força bruta (rate limiting do Auth). |
 | Rate limiting nas Edge Functions + CORS restrito | PASS | CORS restrito à origem do app (`https://manoelvictord.github.io` + `http://localhost:5173`) nas 5 Edge Functions. Rate limiting em nível de aplicação implementado (migração 014 — ver B8). |
 | Security headers + CSP no PWA | PASS (CSP) | CSP via `<meta>` no `index.html` (o GitHub Pages não permite headers de servidor). `netlify.toml` tem os headers completos para Netlify/Vercel. |
 | Log de auditoria (pgAudit + logs de auth) | PARCIAL | O `audit_log` da aplicação + os logs de auth do Supabase cobrem as ações sensíveis (aprovação de comerciante, mudança de role, resolução de reclamação). O pgAudit NÃO está habilitado (requer configuração no painel; não é essencial — o audit_log já cobre). |
@@ -71,3 +71,4 @@ A baseline completa está em `~/workspace/seguranca-baseline-projetos.md`
    `docs/regras-de-negocio.md` §9).
 5. RLS em TODAS as tabelas, sem exceção.
 6. Nada de dado sensível em log (só a lista de colunas alteradas).
+

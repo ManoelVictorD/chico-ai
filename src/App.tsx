@@ -60,6 +60,13 @@ type Route =
 
 const CART_KEY = 'chico-ai:carrinho';
 
+// A decisão "back-end configurado?" é tomada UMA VEZ, no carregamento do
+// app — nunca reavaliada a cada render. Quando as chaves ESTÃO presentes,
+// a tela de "Configuração pendente" NUNCA aparece (nem piscando entre
+// rotas): enquanto carrega, o app mostra o estado "Abrindo…" com spinner.
+// A tela de pendente só existe quando as chaves realmente faltam.
+const SUPABASE_CONFIGURED = isSupabaseConfigured();
+
 function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '') || '/';
   const parts = path.split('/').filter(Boolean);
@@ -157,7 +164,7 @@ export default function App() {
     // Sem Supabase configurado o app NÃO funciona: mostra a tela de
     // "configuração pendente" e não chama o back-end (nada de fingir
     // que funciona offline — o back-end faz parte do app).
-    if (!isSupabaseConfigured()) {
+    if (!SUPABASE_CONFIGURED) {
       setLoading(false);
       return;
     }
@@ -230,7 +237,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user || !isSupabaseConfigured()) return;
+    if (!user || !SUPABASE_CONFIGURED) return;
     const client = getSupabase();
     if (!client) return;
     // Assina as notificações DO USUÁRIO (INSERT) — o RLS garante que só as
@@ -360,7 +367,7 @@ export default function App() {
       </header>
 
       <main className="main">
-        {!isSupabaseConfigured() ? (
+        {!SUPABASE_CONFIGURED ? (
           <div className="card">
             <h2 className="section-title" style={{ marginBottom: 8 }}>Configuração pendente</h2>
             <p className="meta" style={{ margin: 0 }}>
@@ -377,8 +384,11 @@ export default function App() {
             </button>
           </div>
         ) : loading ? (
-          <div className="card">
-            <p className="meta" style={{ margin: 0 }}>Abrindo o comércio da cidade…</p>
+          <div className="card" role="status" aria-live="polite">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span className="spinner" aria-hidden="true" />
+              <p className="meta" style={{ margin: 0 }}>Abrindo o comércio da cidade…</p>
+            </div>
           </div>
         ) : loadError ? (
           <div className="card">

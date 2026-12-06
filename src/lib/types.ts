@@ -153,7 +153,8 @@ export type OrderStatus =
   | 'entregue'
   | 'cancelado'
   | 'em_disputa'
-  | 'problema_na_entrega';
+  | 'problema_na_entrega'
+  | 'reembolsado';
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   enviado: 'Enviado ao comércio',
@@ -164,6 +165,7 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   cancelado: 'Cancelado',
   em_disputa: 'Em disputa (reclamação aberta)',
   problema_na_entrega: 'Problema na entrega',
+  reembolsado: 'Reembolsado',
 };
 
 /** Pedido do morador ao comércio. O pedido chega ao comerciante pelo painel
@@ -200,9 +202,23 @@ export interface Order {
   cupom_codigo?: string | null;
   /** Desconto do cupom em centavos (0 quando não houve cupom). */
   desconto_centavos?: number;
+  /** Quando o cliente confirmou o recebimento (null = ainda não confirmou). */
+  recebimento_confirmado_em?: string | null;
   status: OrderStatus;
   criado_em: string;
   atualizado_em: string;
+}
+
+/** Linha da linha do tempo do pedido (order_status_history). */
+export interface OrderStatusHistory {
+  id: number;
+  order_id: string;
+  status_anterior: string | null;
+  status_novo: string;
+  /** Detalhe de eventos que não são mudança de status (ex.: recebimento confirmado). */
+  detalhe?: string | null;
+  ator?: string | null;
+  criado_em: string;
 }
 
 /** Mensagem do chat do pedido (cliente ↔ comerciante). Só texto (v1). */
@@ -410,9 +426,63 @@ export interface Delivery {
   business_id: string;
   tipo: DeliveryType;
   status: DeliveryStatus;
+  /** Código de 4 dígitos da entrega (gerado no banco): o motoboy confirma
+   *  a retirada e a entrega com ele; o cliente vê no detalhe do pedido. */
+  codigo_retirada: string | null;
   retirado_em: string | null;
   entregue_em: string | null;
   criado_em: string;
+}
+
+/** Posição ao vivo do motoboy durante a entrega ativa (uma linha por
+ *  entrega — a posição atual, apagada ao fim da entrega, LGPD). */
+export interface CourierLocation {
+  delivery_id: string;
+  courier_id: string;
+  latitude: number;
+  longitude: number;
+  precisao_m: number | null;
+  atualizado_em: string;
+}
+
+/** Artigo da central de ajuda (help_articles). */
+export interface HelpArticle {
+  id: string;
+  slug: string;
+  titulo: string;
+  conteudo: string;
+  categoria: string;
+  ordem: number;
+}
+
+/** Ticket de suporte (support_tickets). O atendimento é humano em v1 —
+ *  o campo atendido_por já existe para o time de agentes de IA (futuro). */
+export interface SupportTicket {
+  id: string;
+  user_id: string;
+  business_id: string | null;
+  assunto: string;
+  mensagem: string;
+  canal: 'app' | 'whatsapp' | 'email';
+  status: 'aberto' | 'em_atendimento' | 'resolvido' | 'fechado';
+  atendido_por: 'humano' | 'agente_ia';
+  resposta: string | null;
+  criado_em: string;
+}
+
+/** Assinatura de Web Push de um aparelho (push_subscriptions). */
+export interface PushSubscriptionRecord {
+  id: string;
+  endpoint: string;
+  user_agent: string | null;
+  criado_em: string;
+}
+
+/** Preço vigente de um produto (preco_vigente — servidor é a autoridade). */
+export interface PrecoVigente {
+  preco_centavos: number;
+  preco_original_centavos: number;
+  promocao_id: string | null;
 }
 
 /** Item do carrinho (só no aparelho, sem conta). */

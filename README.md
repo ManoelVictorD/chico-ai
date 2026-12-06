@@ -121,7 +121,7 @@ opcional. Camadas implementadas (detalhe em `docs/seguranca.md`):
 
 - **Supabase (free tier):** Postgres + Auth + Storage + Edge Functions.
 - **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001–012`).
-- **Auth:** email + senha forte (mín. 8 caracteres, letra + número) + Google
+- **Auth:** email + senha forte (mín. 12 caracteres, letra + número) + Google
   OAuth 2.0 + link por e-mail; perfil com nome, telefone e endereço de entrega
   (editável na conta); papel (`morador`/`comerciante`/`admin`) definido por
   trigger, nunca pelo usuário; anti-escalação por trigger. 2FA por SMS
@@ -233,3 +233,4 @@ o cadastro dos próprios comerciantes. Para lançar na cidade:
 ## Licença
 
 MIT — ver `LICENSE`.
+
