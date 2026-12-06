@@ -117,8 +117,10 @@
    cliente é notificado para confirmar. O cliente confirma
    (`confirm_complaint_refund` — o SEGUNDO consentimento) → a devolução é
    OBRIGATÓRIA e registrada (valor, forma, data, os dois consentimentos).
-   O comerciante executa (Pix e confirma em `confirm_refund_sent`; MP estorno
-   via Edge Function) e a reclamação é resolvida. Se o cliente NÃO aceitar,
+   O comerciante executa (Pix e confirma em `confirm_refund_sent`; MP
+   estorno via Edge Function `mp-refund` — idempotente, nunca 2×) e a
+   reclamação é resolvida; o pedido vai para `reembolsado` quando ainda
+   está `em_disputa`. Se o cliente NÃO aceitar,
    ele rejeita (`reject_complaint_refund`) — a reclamação volta a `aberta`
    para o comerciante escolher outra opção (o prazo de 2h é renovado).
 4. Se o comerciante NÃO responder em 2 horas: o app aplica a opção padrão
