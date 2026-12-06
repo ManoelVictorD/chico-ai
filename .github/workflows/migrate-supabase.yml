@@ -234,10 +234,11 @@ jobs:
           # por índice parcial do GoTrue); re-rodar não duplica o usuário.
           $PSQL <<SQL
           INSERT INTO auth.users (
-            id, aud, role, email, encrypted_password, email_confirmed_at,
+            instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
             raw_app_meta_data, raw_user_meta_data, created_at, updated_at
           )
           SELECT
+            '00000000-0000-0000-0000-000000000000',
             gen_random_uuid(), 'authenticated', 'authenticated',
             '$EMAIL_SQL',
             crypt('$PASS_SQL', gen_salt('bf', 10)),
@@ -247,5 +248,10 @@ jobs:
             now(), now()
           WHERE NOT EXISTS (SELECT 1 FROM auth.users WHERE email = '$EMAIL_SQL');
           SQL
+          # Correção (2026-12-06): o GoTrue filtra o login por instance_id —
+          # os usuários de teste criados antes desta correção nasceram com
+          # instance_id NULL e o login falhava com "Invalid login credentials"
+          # mesmo com a senha certa. Preenche o instance_id padrão do Supabase.
+          $PSQL -c "UPDATE auth.users SET instance_id = '00000000-0000-0000-0000-000000000000' WHERE email = '$EMAIL_SQL' AND instance_id IS NULL;"
           echo "== Conferir usuário de teste =="
-          $PSQL -c "SELECT id, email, email_confirmed_at IS NOT NULL AS confirmado FROM auth.users WHERE email = '$EMAIL_SQL';"
+          $PSQL -c "SELECT id, email, instance_id IS NOT NULL AS tem_instancia, email_confirmed_at IS NOT NULL AS confirmado FROM auth.users WHERE email = '$EMAIL_SQL';"
