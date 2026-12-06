@@ -15,8 +15,7 @@
 # (SUPABASE_DB_PASSWORD).
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
-#   - Sem entrada: aplica as migrations 001 + 002 + 003 + 004 + 005 + 006 +
-#     007 + 008 + 009 + 010 + 011 + 012 e verifica (RLS, políticas, categorias, funções, bucket).
+#   - Sem entrada: aplica as migrations 001–016 e verifica (RLS, políticas, categorias, funções, bucket).
 #     Seguro re-rodar: as migrations são idempotentes (IF NOT EXISTS /
 #     DROP IF EXISTS / ON CONFLICT) e cada arquivo é transacional
 #     (begin/commit) — falha no meio desfaz o arquivo inteiro.
@@ -71,7 +70,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010 + 011 + 012
+      - name: Aplicar migrations 001–016
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -102,6 +101,14 @@ jobs:
           $PSQL -f supabase/migrations/011_claim_delivery_deterministico.sql
           echo "== 012_claim_delivery_created_at.sql =="
           $PSQL -f supabase/migrations/012_claim_delivery_created_at.sql
+          echo "== 013_limpeza_dados_teste_e2e.sql (back-end) =="
+          $PSQL -f supabase/migrations/013_limpeza_dados_teste_e2e.sql
+          echo "== 014_rate_limit_buckets.sql (back-end) =="
+          $PSQL -f supabase/migrations/014_rate_limit_buckets.sql
+          echo "== 015_prevencao_reembolso_codigo.sql =="
+          $PSQL -f supabase/migrations/015_prevencao_reembolso_codigo.sql
+          echo "== 016_push_subscriptions.sql =="
+          $PSQL -f supabase/migrations/016_push_subscriptions.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -182,9 +189,23 @@ jobs:
           $PSQL -c "SELECT count(*) AS pv_qualificado FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='preco_vigente' AND pg_get_functiondef(p.oid) LIKE '%p.preco_centavos%';"
           echo "== claim_delivery determinístico (esperado: 1) =="
           $PSQL -c "SELECT count(*) AS claim_det FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='claim_delivery' AND pg_get_functiondef(p.oid) LIKE '%order by created_at desc%';"
-          echo "== Realtime (esperado: 11 tabelas) =="
+          echo "== Realtime (esperado: 12 tabelas — 015 adiciona order_status_history) =="
           $PSQL -c "SELECT count(*) AS realtime_tabelas FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public';"
           $PSQL -c "SELECT tablename FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' ORDER BY tablename;"
+          echo "== Status do pedido aceita 'reembolsado' (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS status_reembolsado FROM pg_constraint WHERE conname='orders_status_check' AND pg_get_constraintdef(oid) LIKE '%reembolsado%';"
+          echo "== Código de retirada em deliveries (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS col_codigo_retirada FROM information_schema.columns WHERE table_schema='public' AND table_name='deliveries' AND column_name='codigo_retirada';"
+          echo "== Confirmação de recebimento em orders (esperado: 2) =="
+          $PSQL -c "SELECT count(*) AS col_recebimento FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name IN ('recebimento_confirmado_em','recebimento_confirmado_por');"
+          echo "== Funções de prevenção (esperado: 4) =="
+          $PSQL -c "SELECT count(*) AS fn_prevencao FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND proname IN ('confirm_receipt','confirm_pickup','confirm_delivery','cancel_unconfirmed_orders');"
+          echo "== Tabela push_subscriptions (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS push_subs FROM pg_tables WHERE schemaname='public' AND tablename='push_subscriptions';"
+          echo "== RLS em push_subscriptions (esperado: true) =="
+          $PSQL -c "SELECT rowsecurity FROM pg_tables WHERE schemaname='public' AND tablename='push_subscriptions';"
+          echo "== Realtime inclui order_status_history (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS rt_historico FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' AND tablename='order_status_history';"
 
       - name: Promover admin (opcional)
         if: ${{ inputs.admin_uuid != '' || inputs.admin_email != '' }}

@@ -1,0 +1,51 @@
+# Cancelamento automático de pedidos sem confirmação (a cada 5 minutos).
+#
+# POR QUE ESTE WORKFLOW EXISTE: o pedido nasce 'enviado' e o comerciante
+# precisa CONFIRMAR antes de preparar. Se ele não confirmar em 15 MINUTOS,
+# o pedido é cancelado automaticamente e o cliente é avisado (decisão do
+# Manoel, 2026-12-06 — prevenção de pedidos esquecidos). O Supabase Free não
+# tem cron nativo, então o GitHub Actions (gratuito) faz o disparo.
+#
+# COMO FUNCIONA: chama a função cancel_unconfirmed_orders() via RPC REST
+# (anon key — a função é SECURITY DEFINER e só cancela pedidos 'enviado'
+# com mais de 15 minutos; nada de sensível). O trigger de status registra o
+# histórico e notifica cliente + comerciante (mensagem com o motivo). A
+# função retorna quantos pedidos foram cancelados. O log mostra o número —
+# se for > 0 com frequência, algum comércio está demorando para confirmar
+# (vale olhar o porquê).
+#
+# SEGURANÇA: a anon key é pública (vai no bundle do app) — usá-la aqui não
+# expõe nada. A função não aceita parâmetro nem devolve dado de usuário.
+name: Cancelamento automático (pedido sem confirmação em 15 min)
+
+on:
+  schedule:
+    - cron: "*/5 * * * *" # a cada 5 minutos
+  workflow_dispatch: # manual, para testar
+
+permissions:
+  contents: read
+
+jobs:
+  cancelar-sem-confirmacao:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancelar pedidos sem confirmação há mais de 15 minutos
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          RESP=$(curl -sS -w "\n%{http_code}" -X POST \
+            "$SUPABASE_URL/rest/v1/rpc/cancel_unconfirmed_orders" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          BODY=$(echo "$RESP" | head -n -1)
+          CODE=$(echo "$RESP" | tail -n 1)
+          echo "HTTP $CODE — pedidos cancelados por falta de confirmação: $BODY"
+          if [ "$CODE" != "200" ]; then
+            echo "Falha ao cancelar pedidos sem confirmação (HTTP $CODE): $BODY"
+            exit 1
+          fi
