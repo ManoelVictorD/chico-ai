@@ -15,7 +15,7 @@
 # (SUPABASE_DB_PASSWORD).
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
-#   - Sem entrada: aplica as migrations 001–018 e verifica (RLS, políticas, categorias, funções, bucket).
+#   - Sem entrada: aplica as migrations 001–019 e verifica (RLS, políticas, categorias, funções, bucket).
 #     Seguro re-rodar: as migrations são idempotentes (IF NOT EXISTS /
 #     DROP IF EXISTS / ON CONFLICT) e cada arquivo é transacional
 #     (begin/commit) — falha no meio desfaz o arquivo inteiro.
@@ -70,7 +70,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001–018
+      - name: Aplicar migrations 001–019
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -113,6 +113,8 @@ jobs:
           $PSQL -f supabase/migrations/017_chat_partner.sql
           echo "== 018_sessoes_ativas.sql =="
           $PSQL -f supabase/migrations/018_sessoes_ativas.sql
+          echo "== 019_support_tickets_created_at.sql =="
+          $PSQL -f supabase/migrations/019_support_tickets_created_at.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -216,6 +218,10 @@ jobs:
           $PSQL -c "SELECT rowsecurity FROM pg_tables WHERE schemaname='public' AND tablename='user_sessions';"
           echo "== Políticas em user_sessions (esperado: 4) =="
           $PSQL -c "SELECT count(*) AS politicas FROM pg_policies WHERE schemaname='public' AND tablename='user_sessions';"
+          echo "== Coluna created_at em support_tickets (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS created_at_tickets FROM information_schema.columns WHERE table_schema='public' AND table_name='support_tickets' AND column_name='created_at';"
+          echo "== created_at preenchida em support_tickets (esperado: 0 nulos) =="
+          $PSQL -c "SELECT count(*) AS nulos FROM public.support_tickets WHERE created_at IS NULL;"
 
       - name: Promover admin (opcional)
         if: ${{ inputs.admin_uuid != '' || inputs.admin_email != '' }}
