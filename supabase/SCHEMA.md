@@ -37,6 +37,8 @@ erDiagram
     profiles ||--o{ appointments : "agenda (cliente)"
     profiles ||--o{ support_tickets : "abre"
     products ||--o{ appointments : "é o serviço"
+    deliveries ||--|| courier_locations : "posição ao vivo"
+    couriers ||--o{ courier_locations : "envia"
 ```
 
 > O app é a plataforma de TODOS os comércios da cidade (não só alimentação):
@@ -44,6 +46,13 @@ erDiagram
 > farmácia, serviços, varejo...). O catálogo tem PRODUTOS (físicos, com
 > entrega) e SERVIÇOS (com duração e agendamento). A monetização é a
 > assinatura mensal de R$ 29 (cobrança automática, Mercado Pago Assinaturas).
+> O rastreamento GPS é ao vivo durante a entrega (posição vinculada à
+> entrega, apagada quando termina — LGPD).
+>
+> Design system: cores da bandeira de Francisco Dumont (tokens em
+> `src/design-tokens.css` — azul #007BC1, verde #00913C, branco #FFFFFF,
+> dourado #F2B705, azul-céu #0BC6F9; fonte Nunito). A aplicação às telas
+> aguarda as diretrizes visuais do Manoel (redesenho).
 
 ## Tabelas
 
@@ -91,6 +100,7 @@ erDiagram
 | `audit_log` | Trilha append-only (ator, ação, tabela, linha, colunas alteradas — nunca valores). | Só admin lê. Escrita só pelo trigger. |
 | `help_articles` | Central de ajuda / FAQ (título, conteúdo, categoria, ordem, ativo). 5 artigos iniciais (como pedir, como pagar, entrega/retirada, cadastrar comércio, assinatura). | Leitura pública (ativos); escrita só admin. |
 | `support_tickets` | Canal de suporte: assunto, mensagem, canal (`app`/`whatsapp`/`email`), status (`aberto`→`em_atendimento`→`resolvido`/`fechado`), `atendido_por` (`humano` hoje; `agente_ia` no futuro) e `agente_id` (o agente que atendeu, quando houver um time de agentes). | O usuário (os seus) e o admin. Resposta só admin. |
+| `courier_locations` | Posição AO VIVO do entregador: 1 linha por entrega (a posição atual — não é histórico de trajeto), latitude/longitude, precisão, velocidade, timestamp. Só existe durante a entrega ativa; é apagada quando a entrega termina (trigger). | Só quem está na entrega (cliente, comerciante, motoboy, admin). Nunca pública. |
 
 ### Storage
 
@@ -114,6 +124,7 @@ erDiagram
 | `validate_delivery_transition()` / `validate_delivery_creation()` | Máquina de estados da entrega + vínculo entregador↔comércio. | Triggers em `deliveries`. |
 | `claim_delivery(id)` | Motoboy do pool aceita a entrega (atômico — trava a linha). | `SECURITY DEFINER`; checa aprovado + disponível. |
 | `validate_appointment()` / `validate_appointment_transition()` | O agendamento só vale para um SERVIÇO do comércio e com horário futuro; máquina de estados do agendamento. | Triggers em `appointments`. |
+| `validate_courier_location()` / `cleanup_courier_location()` | A posição só pode ser enviada durante a entrega ativa e só pelo entregador designado; quando a entrega termina, a posição é apagada. | Triggers em `courier_locations` / `deliveries`. |
 | `prevent_notification_tamper()` | Só `lida` pode mudar numa notificação. | Trigger em `notifications`. |
 
 ## Edge Functions (supabase/functions/)
@@ -183,6 +194,20 @@ comerciante clica em "Assinar" → create-mp-subscription (cria o plano R$ 29/m�
   Cada evento fica em subscription_events (trilha de auditoria).
 ```
 
+### Rastreamento em tempo real (GPS/mapa)
+```
+motoboy aceita a entrega → durante 'aceita'/'retirado'/'a_caminho', o app
+  dele envia a posição (geolocation) periodicamente → courier_locations
+  (UPSERT por entrega — 1 linha, a posição atual) → Realtime empurra para
+  o cliente → o mapa (OpenStreetMap + Leaflet, gratuitos, sem chave) mostra
+  o ícone da moto se movendo.
+  → entrega 'entregue'/'cancelado' → o trigger APAGA a posição (não fica
+  rastro). RLS: só cliente, comerciante, motoboy e admin daquela entrega.
+  O mapa em si (tela com Leaflet + ícone da moto) é front-end e entra no
+  redesenho do app (após as diretrizes visuais do Manoel) — o back-end
+  (posição ao vivo + RLS + Realtime) já está pronto aqui.
+```
+
 ### Ajuda e suporte
 ```
 dúvida → help_articles (FAQ pública, leitura livre)
@@ -204,9 +229,9 @@ na autorização — é o caminho implementado).
 ```
 
 ## Realtime (publicação `supabase_realtime`)
-`orders`, `order_status_history`, `notifications`, `deliveries`, `appointments`, `support_tickets` — com
+`orders`, `order_status_history`, `notifications`, `deliveries`, `appointments`, `support_tickets`, `courier_locations` (7 tabelas) — com
 `REPLICA IDENTITY FULL` (o Realtime avalia o RLS em UPDATE/DELETE).
-O app assina e vê cada mudança na hora (tracking + notificações in-app + agendamentos + tickets).
+O app assina e vê cada mudança na hora (tracking + notificações in-app + agendamentos + tickets + posição do entregador).
 
 ## Migrations
 | Arquivo | Conteúdo |
@@ -215,6 +240,7 @@ O app assina e vê cada mudança na hora (tracking + notificações in-app + age
 | `002_perfil_mercadopago.sql` | Perfil (telefone/endereço), entrega + Mercado Pago, `place_order` v2, 10 categorias. |
 | `003_tracking_notificacoes_entregas.sql` | Idempotência, histórico, notificações, entregadores/entregas (híbrido), cidade, assinatura, Realtime. |
 | `004_assinatura_servicos_suporte.sql` | GRANTs (correção crítica), produtos/serviços, agendamentos, assinatura (R$ 29), ajuda/suporte, +10 categorias. |
+| `005_rastreamento_gps.sql` | Posição ao vivo do entregador (só durante a entrega ativa, apagada ao fim), RLS, Realtime. |
 
 Aplicação: workflow manual `.github/workflows/migrate-supabase.yml`
 (`Actions → Migrar Supabase → Run workflow`) ou SQL Editor do painel.
