@@ -56,6 +56,12 @@
 
 1. O cliente monta o carrinho (só produtos do mesmo comércio) e fecha o pedido
    (pagamento: Pix / dinheiro na entrega / cartão na entrega / cartão online).
+   Antes de confirmar, o app revalida os preços no servidor
+   (`preco_vigente` por item): se uma promoção expirou entre ver o catálogo
+   e fechar o pedido, o carrinho atualiza os preços, avisa explicitamente o
+   que mudou e pede uma segunda confirmação — o servidor cobraria o preço
+   normal de qualquer jeito. O cliente pode digitar um cupom (o servidor
+   valida no `place_order`).
 2. O app chama `place_order` (RPC) com `product_id + quantidade` (+ cupom,
    opcional). **O cliente nunca envia o total.**
 3. O servidor (`place_order`, SECURITY DEFINER):
@@ -74,7 +80,10 @@
    - cria o pedido (`status = 'enviado'`) com a chave de idempotência.
    Retry com a mesma chave devolve o pedido existente (não duplica).
 4. O pedido aparece no painel do comerciante (notificação `pedido_recebido` +
-   som de "novo pedido") e em "Meus pedidos" do cliente.
+   som de "novo pedido") e em "Meus pedidos" do cliente. Se o comerciante
+   NÃO confirmar em 15 minutos, o pedido é cancelado automaticamente
+   (`cancel_unconfirmed_orders`, chamado pelo GitHub Actions a cada 5 min)
+   e o cliente é avisado (notificação `pedido_atualizado`).
 
 ## 6. Pagamento
 
@@ -94,11 +103,19 @@
    pool (o pedido fica disponível; o motoboy aceita via `claim_delivery`).
 3. A entrega é criada (`deliveries`: `aguardando_entregador → aceita →
    retirado → a_caminho → entregue / cancelado`). Cada transição sincroniza
-   o status do pedido (trigger `sync_delivery_to_order`).
+   o status do pedido (trigger `sync_delivery_to_order`). Na criação, o
+   banco gera o código de retirada de 4 dígitos (`codigo_retirada`) — o
+   cliente, o motoboy e o comércio veem o mesmo código no app.
 4. O motoboy envia a posição (geolocalização) durante a entrega ativa
    (`courier_locations` — só durante a entrega ativa; apagada ao fim).
-   O cliente acompanha no mapa (ícone da moto) via Realtime.
-5. O motoboy confirma a retirada e a entrega; o cliente confirma o recebimento.
+   O cliente acompanha no mapa (ícone da moto, Leaflet + OpenStreetMap,
+   atualizado a cada 10 s) no detalhe do pedido; sem posição, vê o status
+   textual. O mapa só existe durante a entrega ativa (LGPD).
+5. O motoboy confirma a retirada (`confirm_pickup`) e a entrega
+   (`confirm_delivery`) digitando o código de 4 dígitos — o servidor
+   confere (código errado = erro, sem avançar). O cliente confirma o
+   recebimento no detalhe do pedido (`confirm_receipt`, só quando o pedido
+   está `entregue`) — fica registrado no histórico.
 6. Cada mudança de status é registrada (`order_status_history`) e notifica
    cliente, comerciante e motoboy (in-app + som).
 
@@ -157,8 +174,38 @@
 - **Chat:** no detalhe do pedido, o cliente envia uma mensagem
   (`order_messages` — só texto, v1); o comerciante recebe (notificação
   `nova_mensagem` + som) e responde. O RLS + o trigger garantem que só as
-  partes do pedido veem/enviam. Se o Realtime falhar, a mensagem é salva e
-  aparece ao recarregar.
+  partes do pedido veem/enviam. O app descobre a outra parte com
+  `chat_partner_id` (017) — o cliente não vê o id do dono do comércio
+  direto. Se o Realtime falhar, a mensagem é salva e aparece ao recarregar.
 - **WhatsApp:** botão "Falar com o comerciante" (`wa.me/<número>` com a
   mensagem pré-preenchida sobre o pedido) + "Ligar" (`tel:`). Gratuito,
   sem infra para manter.
+
+## 12. Notificações push (Web Push, grátis)
+
+1. O usuário ativa em "Minha conta" → "Notificações" (`ativarPush`): o
+   navegador pede a permissão, cria a assinatura (endpoint + chaves) e o
+   app salva em `push_subscriptions` (uma por aparelho).
+2. Quando uma notificação é criada no banco (`notifications` INSERT), o
+   Database Webhook chama a Edge Function `send-push` (com
+   `service_role`), que lê a notificação do banco, busca as assinaturas do
+   usuário e envia via Web Push (VAPID). Assinaturas expiradas (404/410)
+   são apagadas.
+3. O service worker do PWA (`public/push-sw.js`, importado pelo SW do
+   Workbox) mostra a notificação (título + mensagem) e abre `#/pedidos`
+   ao tocar. Funciona com o app fechado (Android/desktop). iOS: só no PWA
+   instalado (16.4+) — APNs nativo exige Apple Developer pago e não existe.
+4. Desativar em "Minha conta" remove a assinatura deste aparelho.
+
+## 13. MFA/TOTP do admin
+
+1. O admin abre `#/admin` → "Verificação em duas etapas" → "Ativar":
+   o Supabase Auth MFA cria o fator TOTP (`mfa.enroll`) e o app mostra o
+   QR (gerado no cliente, pacote `qrcode`) + o segredo para digitação
+   manual.
+2. O admin escaneia no app autenticador (Google Authenticator, Authy,
+   1Password) e digita o código de 6 dígitos (`mfa.challenge` +
+   `mfa.verify`) — a inscrição só vale depois da confirmação.
+3. Sem SMS. Sem bloqueio de acesso: o admin sem MFA vê o aviso, mas não
+   é trancado para fora (a cobrança é processo, não trava técnica).
+

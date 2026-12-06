@@ -96,28 +96,29 @@ erDiagram
 
 | Tabela | Papel | RLS (resumo) |
 |---|---|---|
-| `orders` | Pedido: comércio, cliente, itens (snapshot com preço do banco), total (servidor), comissão, pagamento (`pix`/`dinheiro_entrega`/`cartao_entrega`/`cartao_online`), status (`enviado`→`confirmado`→`preparando`→`a_caminho`→`entregue`/`cancelado`), ids do Mercado Pago, `idempotencia_key` (única — retry não duplica). | Cliente lê os seus; dono do comércio lê os dele; admin tudo. Sem INSERT direto — só via `place_order`. |
-| `order_status_history` | Linha do tempo do pedido (status anterior → novo, ator, timestamp). Append-only. | Cliente, comerciante, entregador e admin (leitura). Escrita só pelo trigger. |
+| `orders` | Pedido: comércio, cliente, itens (snapshot com preço do banco), total (servidor), comissão, pagamento (`pix`/`dinheiro_entrega`/`cartao_entrega`/`cartao_online`), status (`enviado`→`confirmado`→`preparando`→`a_caminho`→`entregue`/`cancelado`/`em_disputa`/`problema_na_entrega`/`reembolsado`), ids do Mercado Pago, `idempotencia_key` (única — retry não duplica), `recebimento_confirmado_em` (confirmação do cliente, 015). | Cliente lê os seus; dono do comércio lê os dele; admin tudo. Sem INSERT direto — só via `place_order`. |
+| `order_status_history` | Linha do tempo do pedido (status anterior → novo, ator, timestamp; `detalhe` para eventos sem mudança de status — ex.: recebimento confirmado, 015). Append-only. | Cliente, comerciante, entregador e admin (leitura). Escrita só pelo trigger. |
 
 ### Entregas — modelo HÍBRIDO (decisão do Manoel, 06/12/2026)
 
 | Tabela | Papel | RLS (resumo) |
 |---|---|---|
 | `couriers` | Entregador: usuário, nome, telefone, veículo/placa, CNH, Pix, `business_id` (NULL = pool; preenchido = entregador próprio do comércio), cidade, `status` (`pendente`→`aprovado`/`rejeitado`/`inativo`), `disponivel`. Nasce `pendente` (aprovação do admin). | O próprio, o comerciante (os seus), admin. Status/vínculo só admin. |
-| `deliveries` | Entrega: 1 por pedido (`order_id` único), entregador, comércio, `tipo` (`proprio`/`pool`), `status` (`aguardando_entregador`→`aceita`→`retirado`→`a_caminho`→`entregue`/`cancelado`), horários de retirada/entrega. | Entregador, comerciante, cliente e admin. Transições validadas por trigger. |
+| `deliveries` | Entrega: 1 por pedido (`order_id` único), entregador, comércio, `tipo` (`proprio`/`pool`), `status` (`aguardando_entregador`→`aceita`→`retirado`→`a_caminho`→`entregue`/`cancelado`), horários de retirada/entrega, `codigo_retirada` (4 dígitos, gerado no banco — o motoboy confirma a retirada e a entrega com ele, 015). | Entregador, comerciante, cliente e admin. Transições validadas por trigger. |
 
 ### Notificações, config e auditoria
 
 | Tabela | Papel | RLS (resumo) |
 |---|---|---|
 | `notifications` | In-app: destinatário, tipo, título, mensagem, pedido/comércio, `lida`, timestamp. Criada pelo trigger de status. Só `lida` pode mudar (trigger trava o resto). | Só as próprias (ou admin). Escrita só pelo trigger. |
+| `push_subscriptions` | Assinaturas de Web Push (016): endpoint único, chaves p256dh/auth, aparelho. A Edge Function `send-push` lê daqui. | Só as próprias (ou admin). |
 | `app_config` | Config do app (`monetizacao`: tipo `assinatura_mensal`, `valor_mensal_centavos` 2900 = R$ 29, `mp_preapproval_plan_id` do plano do MP). | Leitura pública; escrita só admin. |
 | `favorites` | Favoritos do usuário. | Só os próprios. |
 | `audit_log` | Trilha append-only (ator, ação, tabela, linha, colunas alteradas — nunca valores). | Só admin lê. Escrita só pelo trigger. |
 | `help_articles` | Central de ajuda / FAQ (título, conteúdo, categoria, ordem, ativo). 5 artigos iniciais (como pedir, como pagar, entrega/retirada, cadastrar comércio, assinatura). | Leitura pública (ativos); escrita só admin. |
 | `support_tickets` | Canal de suporte: assunto, mensagem, canal (`app`/`whatsapp`/`email`), status (`aberto`→`em_atendimento`→`resolvido`/`fechado`), `atendido_por` (`humano` hoje; `agente_ia` no futuro) e `agente_id` (o agente que atendeu, quando houver um time de agentes). | O usuário (os seus) e o admin. Resposta só admin. |
 | `courier_locations` | Posição AO VIVO do entregador: 1 linha por entrega (a posição atual — não é histórico de trajeto), latitude/longitude, precisão, velocidade, timestamp. Só existe durante a entrega ativa; é apagada quando a entrega termina (trigger). | Só quem está na entrega (cliente, comerciante, motoboy, admin). Nunca pública. |
-| `order_messages` | Chat do pedido (cliente ↔ comerciante): remetente, destinatário, conteúdo (só texto, v1), `lido`, timestamp. Append-only (só `lido` pode mudar, pelo destinatário). Notifica o destinatário (`nova_mensagem`). | Só as partes do pedido + admin. |
+| `order_messages` | Chat do pedido (cliente ↔ comerciante): remetente, destinatário, conteúdo (só texto, v1), `lido`, timestamp. Append-only (só `lido` pode mudar, pelo destinatário). Notifica o destinatário (`nova_mensagem`). A outra parte é descoberta por `chat_partner_id` (017). | Só as partes do pedido + admin. |
 | `complaints` | Reclamação do pedido: categoria, descrição, foto, item, status (`aberta`/`em_analise`/`aguardando_consentimento`/`resolvida`/`reaberta`), `status_anterior`, reaberturas (máx. 1), prazo de resposta (2h), resolução (opção + quem resolveu), cupom gerado, devolução consensual (valor, forma, status, os dois consentimentos). | Cliente, comerciante e admin. Escrita só pelas funções (não direto). |
 | `complaint_events` | Linha do tempo da reclamação (aberta, em_analise, resolvida, reaberta, padrao_aplicado, consentimento_*, devolucao_executada). Append-only. | Quem pode ler a reclamação. |
 | `coupons` | Cupom de desconto: código único, cliente, comércio (NULL = qualquer um), tipo (`percentual`/`fixo`), valor, validade (30 dias), status (`ativo`/`usado`/`expirado`/`cancelado`), pedido/reclamação de origem. Uso único, validado no servidor. | O cliente (os seus), o comerciante (os que emitiu), admin. Escrita só pelas funções. |
@@ -127,7 +128,7 @@ erDiagram
 
 | Bucket | Papel |
 |---|---|
-| `fotos` | Fotos de comércios/produtos. Leitura pública; escrita só autenticado; apagar só dono/admin. Em v1 o app usa URL externa (o bucket está pronto para o upload). |
+| `fotos` | Fotos de comércios/produtos E das reclamações (`reclamacoes/<pedido>/<uuid>.ext` — o app sobe a foto da reclamação aqui e guarda a URL pública em `foto_url`). Leitura pública; escrita só autenticado; apagar só dono/admin. |
 
 ## Funções (o cérebro — tudo no servidor)
 
@@ -147,6 +148,9 @@ erDiagram
 | `validate_appointment()` / `validate_appointment_transition()` | O agendamento só vale para um SERVIÇO do comércio e com horário futuro; máquina de estados do agendamento. | Triggers em `appointments`. |
 | `validate_courier_location()` / `cleanup_courier_location()` | A posição só pode ser enviada durante a entrega ativa e só pelo entregador designado; quando a entrega termina, a posição é apagada. | Triggers em `courier_locations` / `deliveries`. |
 | `prevent_notification_tamper()` | Só `lida` pode mudar numa notificação. | Trigger em `notifications`. |
+| `confirm_receipt()` / `confirm_pickup()` / `confirm_delivery()` | Confirmações com trava de quem chama (só o cliente do pedido / só o motoboy da entrega) — retirada e entrega conferem o código de 4 dígitos no servidor. | `SECURITY DEFINER`; registrada no histórico. |
+| `cancel_unconfirmed_orders()` | Cancela pedidos `enviado` sem confirmação há mais de 15 min; devolve quantos cancelou. | Chamado pelo GitHub Actions com a anon key (sem parâmetro, sem dado de usuário). |
+| `chat_partner_id(p_order_id)` | Devolve a outra parte do chat do pedido (cliente ↔ dono do comércio), só para quem é parte do pedido. | `SECURITY DEFINER`, `search_path` fixo. |
 
 ## Edge Functions (supabase/functions/)
 
@@ -156,6 +160,8 @@ erDiagram
 | `mp-webhook` | Confirma o pagamento do pedido (HMAC-SHA256 por comerciante); idempotente; falha transitória → 500 (o MP reenvia); retry com backoff. | Assinatura HMAC por comerciante (Vault). |
 | `create-mp-subscription` | Cria a assinatura mensal (plano R$ 29/mês, criado uma vez e reutilizado; preapproval `pending` → init_point para o comerciante autorizar). | Dono do comércio/admin; token da Armadaine em segredo (MP_ACCESS_TOKEN). |
 | `mp-subscription-webhook` | Recebe autorização/pagamentos da assinatura e atualiza plano_status/plano_ate (ativo/inadimplente/cancelado); registra em subscription_events; falha transitória → 500. | Assinatura HMAC com o segredo da Armadaine (MP_WEBHOOK_SECRET). |
+| `mp-refund` | Executa o reembolso consensual no MP (valor parcial = o item); só com os dois consentimentos; idempotente (refund_id gravado + `X-Idempotency-Key`). | Dono do comércio/admin; token do comerciante no Vault (service_role). |
+| `send-push` | Envia Web Push (VAPID) a partir de uma notificação do banco (Database Webhook em `notifications` INSERT); apaga assinaturas expiradas (404/410). | Exige `Authorization: Bearer <service_role>`; segredos VAPID no ambiente. |
 
 ## Fluxos (a amarração)
 
@@ -250,7 +256,7 @@ na autorização — é o caminho implementado).
 ```
 
 ## Realtime (publicação `supabase_realtime`)
-`orders`, `order_status_history`, `notifications`, `deliveries`, `appointments`, `support_tickets`, `courier_locations`, `order_messages`, `complaints`, `coupons`, `promotions` (11 tabelas) — com
+`orders`, `order_status_history`, `notifications`, `deliveries`, `appointments`, `support_tickets`, `courier_locations`, `order_messages`, `complaints`, `coupons`, `promotions` (12 tabelas — a 015 adicionou `order_status_history`) — com
 `REPLICA IDENTITY FULL` (o Realtime avalia o RLS em UPDATE/DELETE).
 O app assina e vê cada mudança na hora (tracking + notificações in-app + agendamentos + tickets + posição do entregador).
 
@@ -269,6 +275,11 @@ O app assina e vê cada mudança na hora (tracking + notificações in-app + age
 | `010_correcoes_recursao_rls_preco.sql` | Correções do E2E: `preco_vigente` com coluna qualificada (42702 — o `place_order` inteiro falhava), função `is_order_courier()` SECURITY DEFINER e policy `orders_select_courier` via ela (a policy direta da 009 causava recursão infinita de RLS, 42P17). |
 | `011_claim_delivery_deterministico.sql` | Correção do E2E: `claim_delivery` determinístico — sem ORDER BY, com mais de um cadastro aprovado o aceite ia para o entregador errado (e o GPS recusava a posição depois); agora vale o cadastro mais recente. |
 | `012_claim_delivery_created_at.sql` | Correção da 011: ela usava `criado_em`, coluna que NÃO existe em `couriers` (a 003 usa `created_at`) — todo aceite do pool falhava (400). Agora `order by created_at desc, id desc`. |
+| `013_limpeza_dados_teste_e2e.sql` | Remove os 5 comércios "Lanchonete E2E" do catálogo ao vivo + `cleanup_e2e_business()` (só admin, só `fonte='e2e'`). |
+| `014_rate_limit_buckets.sql` | Rate limiting em nível de aplicação (B8): `rate_limit_buckets` + `check_rate_limit()`. |
+| `015_prevencao_reembolso_codigo.sql` | Prevenção: estado `reembolsado` no pedido, código de retirada de 4 dígitos (`deliveries.codigo_retirada`), `confirm_pickup`/`confirm_delivery` (servidor confere o código), `confirm_receipt` (recebimento, registrado no histórico), `cancel_unconfirmed_orders()` (cancela `enviado` sem confirmação há 15 min). |
+| `016_push_subscriptions.sql` | Assinaturas de Web Push (`push_subscriptions`). |
+| `017_chat_partner.sql` | `chat_partner_id(p_order_id)` — a outra parte do chat do pedido. |
 
 Aplicação: workflow manual `.github/workflows/migrate-supabase.yml`
 (`Actions → Migrar Supabase → Run workflow`) ou SQL Editor do painel.

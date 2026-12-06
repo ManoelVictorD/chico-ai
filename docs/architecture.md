@@ -112,8 +112,10 @@ logging; CI com auditoria bloqueante (alta/crítica) + Gitleaks + Trivy.
   app — sem ele configurado, o app mostra "configuração pendente" em
   vez de fingir que funciona offline. Não há seed nem mapeamento de
   comércios: o app nasce vazio e cresce com o cadastro aberto.
-- **Sem mapa embutido:** link para o Google Maps (economiza dados);
-  o mapa pesado mataria o app em 4G.
+- **Mapa embutido só no detalhe do pedido:** Leaflet + OpenStreetMap
+  (grátis, sem chave) com a moto se movendo durante a entrega ativa
+  (implementado 2026-12-06 — `src/components/OrderMap.tsx`); link para o
+  Google Maps na página do comércio (economiza dados).
 - **Sem CNPJ obrigatório:** 89,6% dos autônomos da cidade não têm CNPJ.
 - **Dinheiro em centavos inteiros:** nunca float para R$.
 - **Hash routing (`#/`):** funciona no GitHub Pages (sem reescrita de
@@ -135,11 +137,13 @@ logging; CI com auditoria bloqueante (alta/crítica) + Gitleaks + Trivy.
 - [ ] Upload de foto do produto (Storage `fotos` — bucket já existe).
 - [ ] Pedido via WhatsApp como fallback (enviar o resumo do pedido no
       wa.me do comércio) para comerciantes sem o painel aberto.
-- [ ] Notificação ao comerciante quando chega pedido (em v1, o painel
-      mostra; push exige serviço — avaliar OneSignal free tier).
+- [x] Notificação ao comerciante quando chega pedido — in-app + som +
+      Web Push gratuito (Edge Function `send-push`, `push_subscriptions`,
+      016; deploy pendente — navegador). iOS só no PWA instalado (16.4+).
 - [ ] Avaliações de comércios (com moderação).
 - [ ] Relatórios para o admin (pedidos por comércio, comissões a receber).
 - [ ] Testes E2E do fluxo de pedido (Playwright) + teste de carga no
       Supabase free.
 - [ ] OTP por WhatsApp quando houver orçamento (Twilio) — hoje é email.
+
 

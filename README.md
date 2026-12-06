@@ -23,18 +23,28 @@ contexto:
   chama no WhatsApp, favorita, **pede pelo app** (catálogo + carrinho +
   Pix, cartão online ou pagamento na entrega). Pedir exige conta
   (nome, e-mail, telefone e endereço de entrega — como no iFood).
+  Acompanha o pedido no detalhe (`#/pedidos`): linha do tempo, mapa com a
+  moto durante a entrega, chat com o comércio, código de retirada de 4
+  dígitos, confirmação de recebimento e reclamações (com foto, reabertura
+  única e aceite da devolução). Vê os cupons dele (`#/meus-cupons`) e
+  pede ajuda (`#/ajuda`: artigos + tickets).
 - **Comerciante:** cadastra o negócio **sem CNPJ** (CNPJ é opcional),
-  monta o catálogo de produtos, publica ofertas, acompanha pedidos e muda
+  monta o catálogo de produtos, publica ofertas e promoções (desconto % ou
+  preço fixo, com início/fim e limite), acompanha pedidos e muda
   o status (enviado → confirmado → preparando → a caminho → entregue),
   configura Pix, entrega/retirada e Mercado Pago no painel. Por pedido,
   escolhe quem entrega: o entregador próprio dele ou um motoboy do pool.
+  Responde reclamações (opções pré-definidas, cupom gerado, devolução
+  consensual) e vê os cupons que emitiu e o custo deles.
 - **Motoboy/entregador:** se cadastra no app (`#/entregador`), é aprovado
   pelo admin e entrega pelo pool (aceita as entregas disponíveis) ou como
   entregador próprio de um comércio — com painel próprio
   (`#/painel-entregador`), disponibilidade liga/desliga e GPS ao vivo
-  durante a entrega.
+  durante a entrega. Confirma a retirada e a entrega com o código de 4
+  dígitos do pedido.
 - **Admin:** aprova cadastros (comerciantes E motoboys), vincula motoboys
-  do pool aos comércios, acompanha métricas e a monetização.
+  do pool aos comércios, acompanha métricas e a monetização. Protege a
+  conta com verificação em duas etapas (TOTP, `#/admin`).
 
 O app começa vazio: o primeiro comércio aparece quando o primeiro
 comerciante se cadastra e o admin aprova. O cadastro é aberto — qualquer
@@ -120,12 +130,19 @@ O app guarda dados de pessoas — segurança é critério prioritário, não
 opcional. Camadas implementadas (detalhe em `docs/seguranca.md`):
 
 - **Supabase (free tier):** Postgres + Auth + Storage + Edge Functions.
-- **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001–012`).
+- **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001–017`).
 - **Auth:** email + senha forte (mín. 12 caracteres, letra + número) + Google
   OAuth 2.0 + link por e-mail; perfil com nome, telefone e endereço de entrega
   (editável na conta); papel (`morador`/`comerciante`/`admin`) definido por
   trigger, nunca pelo usuário; anti-escalação por trigger. 2FA por SMS
-  removido (decisão do Manoel — custo + suporte); TOTP futuro/opcional.
+  removido (decisão do Manoel — custo + suporte); TOTP implementado para o
+  admin (`#/admin` → verificação em duas etapas, com QR). MFA sem bloqueio
+  de acesso (aviso quando não ativado).
+- **Prevenção:** pedido sem confirmação em 15 min é cancelado
+  automaticamente; código de retirada de 4 dígitos por entrega (o servidor
+  confere na retirada e na entrega); confirmação de recebimento pelo
+  cliente; estado `reembolsado` no pedido quando a devolução consensual é
+  executada.
 - **Server-side:** total do pedido calculado na função `place_order`
   (SECURITY DEFINER, `search_path` fixo); promoção e cupom validados no
   servidor; devolução consensual com valor server-side; nenhuma validação
@@ -162,7 +179,7 @@ Netlify/Vercel para os headers de servidor); PITR (é Pro). Detalhes em
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # vitest (45 testes)
+npm test           # vitest (51 testes)
 npm run typecheck  # tsc
 npm run lint       # eslint
 npm run build      # build de produção + PWA
@@ -174,7 +191,7 @@ Para ligar o back-end:
 
 1. Crie um projeto gratuito em https://supabase.com.
 2. No SQL Editor (ou pelo workflow `.github/workflows/migrate-supabase.yml`),
-   rode as migrations `supabase/migrations/001` a `008` (na ordem).
+   rode as migrations `supabase/migrations/001` a `017` (na ordem).
 3. Copie `.env.example` para `.env` e preencha `VITE_SUPABASE_URL` e
    `VITE_SUPABASE_ANON_KEY` (**só a anon key**).
 4. Crie o usuário admin e rode `select public.admin_set_role('<uuid>', 'admin');`
@@ -190,12 +207,18 @@ Para ligar o back-end:
 ```
 src/
   lib/        tipos, horas, busca, contatos, dinheiro, Pix, carrinho, config,
-              supabase, mercadopago (taxa, checkout, retorno)
+              supabase, mercadopago (taxa, checkout, retorno), push (Web Push),
+              mfa (TOTP do admin)
   api/        validation (zod) · repository (contrato) · supabase-repo
               (Postgres+RLS) · auth (Supabase Auth) · directory (fachada)
   views/      telas: Home, Categoria, Comércio, Ofertas, Favoritos, Carrinho,
-              Pedidos, Comerciante, Painel, Admin, Conta, Privacidade
-  components/ UI + ícones SVG (sem emoji, sem fonte de ícones)
+              Pedidos (detalhe + chat + mapa + reclamações), Comerciante,
+              Painel (produtos, pedidos, ofertas, promoções, reclamações,
+              cupons, pagamentos, entregadores), Admin (moderação + MFA),
+              Conta (perfil + senha + push), Privacidade, Ajuda, Meus cupons,
+              Entregador, Painel do motoboy
+  components/ UI + ícones SVG (sem emoji, sem fonte de ícones) + OrderMap
+              (Leaflet + OpenStreetMap)
   utils/      som-notificacao (Web Audio API — som de notificações)
 supabase/
   migrations/001_init.sql            RLS + funções (place_order, audit, contadores)
@@ -209,10 +232,19 @@ supabase/
   migrations/006_chat_pedido.sql  chat do pedido (cliente ↔ comerciante)
   migrations/007_reclamacoes_cupons.sql  reclamações, cupons, devolução consensual
   migrations/008_promocoes.sql  promoções + place_order com promoção e cupom
+  migrations/009–012  correções E2E (motoboys, RLS, preço, claim_delivery)
+  migrations/013_limpeza_dados_teste_e2e.sql  remove os comércios de teste do E2E
+  migrations/014_rate_limit_buckets.sql  rate limiting das Edge Functions (B8)
+  migrations/015_prevencao_reembolso_codigo.sql  cancelamento 15 min, código de
+              retirada, confirmação de recebimento, estado `reembolsado`
+  migrations/016_push_subscriptions.sql  assinaturas Web Push
+  migrations/017_chat_partner.sql  outra parte do chat do pedido
   functions/create-mp-preference/     checkout do Mercado Pago (Edge Function)
   functions/mp-webhook/               confirmação do pagamento (Edge Function)
   functions/create-mp-subscription/   assinatura mensal (Edge Function)
   functions/mp-subscription-webhook/  confirmação da assinatura (Edge Function)
+  functions/mp-refund/                reembolso consensual (Edge Function)
+  functions/send-push/                envio de Web Push (Edge Function)
 docs/
   arquitetura.md · regras-de-negocio.md · seguranca.md · fluxos.md ·
   custo-zero.md · escala.md

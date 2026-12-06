@@ -61,11 +61,29 @@
 - **Auditoria append-only** (`audit_log` — quem, o quê, quando; só a lista de
   colunas alteradas, nunca valores) + `complaint_events` (linha do tempo da
   reclamação) + `subscription_events` (cobrança).
-- **Migrations idempotentes** (`supabase/migrations/001–016`), aplicadas pelo
+- **Migrations idempotentes** (`supabase/migrations/001–017`), aplicadas pelo
   workflow `.github/workflows/migrate-supabase.yml` (manual, via psql no
   pooler). Cada arquivo é transacional (falha desfaz o arquivo inteiro).
   Rollback: restaurar o backup do Supabase (Free tem backup diário) ou
   reverter o arquivo SQL manualmente. Não há "down migration".
+- **Prevenção de erros** (015): cancelamento automático do pedido não
+  confirmado em 15 min (`cancel_unconfirmed_orders`, chamado pelo GitHub
+  Actions a cada 5 min — sem `service_role`, usa a anon key); código de
+  retirada de 4 dígitos por entrega (`deliveries.codigo_retirada`, gerado no
+  banco); confirmação de recebimento pelo cliente (`confirm_receipt`,
+  registrada no histórico); estado `reembolsado` no pedido (quando a
+  devolução consensual é executada, o pedido vai para `reembolsado` — o
+  registro na reclamação continua, os dois coexistem).
+- **Web Push** (016 + `send-push`): assinaturas em `push_subscriptions`
+  (uma por aparelho); a Edge Function `send-push` lê as assinaturas do
+  usuário da notificação e envia via Web Push (VAPID); o service worker
+  (`public/push-sw.js`, importado pelo SW do PWA) mostra a notificação e
+  abre `#/pedidos` ao tocar. Android/desktop; iOS só no PWA instalado
+  (16.4+) — APNs nativo exige Apple Developer pago e NÃO existe.
+- **Chat do pedido** (017): `chat_partner_id(p_order_id)` devolve a outra
+  parte do chat (cliente ↔ dono do comércio) — só para quem é parte do
+  pedido; o cliente não vê `businesses.owner_id` direto. O app usa para
+  enviar mensagens (`order_messages`, Realtime INSERT) sem expor ids.
 - **Rate limiting em nível de aplicação** (B8): o Free não tem limitador de
   plataforma nas Edge Functions — o limitador vive no banco (migração 014:
   tabela `rate_limit_buckets` + RPC `check_rate_limit`, janela fixa de
@@ -87,7 +105,7 @@
 | Identidade | `profiles` (role morador/comerciante/admin), `app_config` |
 | Catálogo | `categories` (20), `businesses`, `products` (produto/serviço), `offers`, `promotions`, `favorites` |
 | Pedido | `orders` (com `cupom_codigo`, `desconto_centavos`, `idempotencia_key`, `mp_*`), `order_status_history`, `deliveries`, `couriers`, `courier_locations`, `appointments` |
-| Comunicação | `notifications`, `order_messages` (chat do pedido) |
+| Comunicação | `notifications`, `order_messages` (chat do pedido), `push_subscriptions` (assinaturas Web Push por aparelho, 016) |
 | Reclamação | `complaints`, `complaint_events`, `coupons` |
 | Assinatura | `subscription_events` (em `businesses`: `plano_status`, `plano_ate`, `mp_preapproval_id`) |
 | Suporte | `help_articles` (5), `support_tickets` |
@@ -106,6 +124,7 @@ O ERD completo (Mermaid) e o detalhe de cada tabela estão em
 | `create-mp-subscription` | Cria a assinatura mensal (R$ 29) — o plano (1×) + a preapproval do comerciante (init_point para ele autorizar: cartão ou Pix Automático). Idempotente. Rate limiting: 5/min por usuário. |
 | `mp-subscription-webhook` | Recebe as notificações de assinatura do MP (valida HMAC), atualiza `plano_status`/`plano_ate` do comércio e registra em `subscription_events`. Rate limiting: 120/min por IP. Allowlist de IP opcional (`MP_SUBSCRIPTION_WEBHOOK_IP_ALLOWLIST`). |
 | `mp-refund` | Executa o reembolso consensual no MP (`POST /v1/payments/{id}/refunds`, valor parcial = o item). Só com os dois consentimentos registrados na reclamação (`devolucao_status='pendente'`, `devolucao_forma='mp_estorno'`); só o dono do comércio ou admin. Idempotente em duas camadas (refund_id gravado + `X-Idempotency-Key` por reclamação). O pedido vai para `reembolsado` quando ainda está `em_disputa`. Rate limiting: 5/min por usuário. |
+| `send-push` | Envia Web Push (grátis) para Android/desktop. Recebe o Database Webhook de `notifications` INSERT (ou `{notification_id}`), carrega a notificação do banco (fonte da verdade), busca as assinaturas do usuário em `push_subscriptions` e envia via Web Push (VAPID). Assinaturas expiradas (404/410) são apagadas. Exige `Authorization: Bearer <service_role>` — nunca chamada pelo cliente direto. Deploy pendente (navegador) + segredos `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`. |
 
 **Rate limiting (todas as 5):** em nível de aplicação, no banco (migração
 014 — `rate_limit_buckets` + `check_rate_limit`); o Free não tem limitador
@@ -133,7 +152,8 @@ som de notificação (ver `src/utils/som-notificacao.ts`).
 |---|---|
 | `ci.yml` | Em todo push/PR (testes, lint, build). |
 | `pages.yml` | Deploy do PWA no GitHub Pages (injeta `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` dos Secrets). |
-| `migrate-supabase.yml` | Manual (`workflow_dispatch`, opcional `admin_uuid` para o bootstrap do primeiro admin). Aplica 001–016 + verifica (RLS, políticas, categorias, funções, bucket, GRANTs, Realtime). |
+| `migrate-supabase.yml` | Manual (`workflow_dispatch`, opcional `admin_uuid` para o bootstrap do primeiro admin). Aplica 001–017 + verifica (RLS, políticas, categorias, funções, bucket, GRANTs, Realtime). |
+| `cancelamento-automatico.yml` | A cada 5 min (cron) + manual. Chama `cancel_unconfirmed_orders()` via RPC com a anon key (sem `service_role`) — cancela pedidos `enviado` sem confirmação há mais de 15 min e avisa o cliente. |
 | `backup-export.yml` | Todo dia, 03:00 UTC (cron) + manual. Exporta o banco com `pg_dump` (schemas `public` + `auth`), guarda o artefato 7 dias e registra em `docs/backup-registros.md`. RPO 24 h, RTO ~1 h. |
 | `complaint-defaults.yml` | 1×/hora (cron) — chama `apply_complaint_defaults()` (reclamações sem resposta em 2h recebem a opção padrão). |
 
@@ -152,9 +172,36 @@ Nada de dado órfão, nada de fluxo desconectado. Cada mudança de status
 dispara a notificação certa; cada pedido tem comerciante, cliente,
 entregador e pagamento ligados; cada entrega tem pedido e entregador ligados.
 
-## Mapa (futuro, não agora)
+## Telas do app (implementadas 2026-12-06)
 
-OpenStreetMap + Leaflet (gratuitos, sem chave de API) para o mapa do
-rastreamento, com o ícone da moto se movendo. Nunca Google Maps (pago).
-A UI do mapa entra no redesign do app (após as diretrizes visuais do Manoel);
-o back-end (posição + RLS + Realtime) já está pronto (`courier_locations`).
+| Tela | Arquivo | O que faz |
+|---|---|---|
+| Detalhe do pedido | `src/views/OrdersView.tsx` (OrderDetail) | Linha do tempo (`order_status_history`), mapa com a moto, chat em tempo real (Realtime INSERT em `order_messages` + UPDATE em `orders`), WhatsApp do pedido (`waLinkPedido`) + Ligar, código de retirada, confirmação de recebimento, reclamações. |
+| Ajuda e suporte | `src/views/HelpView.tsx` (`#/ajuda`) | Artigos de `help_articles` + abertura de ticket (`support_tickets`, canal app/whatsapp/email) + meus tickets com resposta. Atendimento humano em v1. |
+| Meus cupons | `src/views/CouponsView.tsx` (`#/meus-cupons`) | Cupons do cliente (valor, validade, uso); o cupom é digitado no carrinho e validado no servidor (`place_order`). |
+| Promoções (comerciante) | `MerchantPanelView` (aba Promoções) | Criar/gerenciar promoções (% ou preço fixo, início/fim, limite opcional); preço promocional com o original riscado no catálogo (`BusinessView`) e na página de ofertas (`OffersView`, `listActivePromotions`). |
+| Reclamações (comerciante) | `MerchantPanelView` (aba Reclamações) | Responder com as opções pré-definidas da categoria (`complaint_options`), ver o cupom gerado, confirmar a devolução executada (`confirmRefundSent` → pedido `reembolsado`). |
+| Cupons (comerciante) | `MerchantPanelView` (aba Cupons) | Cupons emitidos + custo real (descontos já concedidos nos pedidos). |
+| MFA do admin | `AdminView` (MfaSection) + `src/lib/mfa.ts` | Inscrição TOTP com QR (pacote `qrcode`) + código de 6 dígitos; sem SMS; sem bloqueio de acesso (aviso quando não ativado). |
+| Push na conta | `AuthView` (ProfileEditor) | Ativar/desativar notificações Web Push neste aparelho (`src/lib/push.ts`). |
+
+**Senha (baseline B1):** mínimo de 12 caracteres, com letra e número —
+validado no cadastro e na troca de senha (`src/api/auth.ts`,
+`validatePassword`); o login existente não quebra. **Cores da bandeira:**
+azul #007BC1 é a cor primária visível (cabeçalho, botões, destaques) —
+os tokens vivem em `src/design-tokens.css` e o primário em `src/index.css`
+(`--primary`). O layout NÃO foi redesenhado (aguarda as diretrizes visuais
+do Manoel) — só as cores aplicadas e os defeitos corrigidos (ícones com
+tamanho global `.icon`, rodapé com `safe-area`, spinner no carregamento
+em vez do flash de "Configuração pendente").
+
+## Mapa (rastreamento — implementado 2026-12-06)
+
+OpenStreetMap + Leaflet (gratuitos, sem chave de API) no detalhe do pedido
+(`src/components/OrderMap.tsx`): o ícone da moto se move na tela durante a
+entrega ativa (posição de `courier_locations`, buscada a cada 10 s; o ponto
+verde é o comércio, quando tem coordenada). Nunca Google Maps (pago). LGPD:
+o mapa só monta durante a entrega ativa — sem posição, mostra o status
+textual. O marcador é um `divIcon` com SVG inline (o ícone padrão do
+Leaflet quebra no empacotamento do Vite por depender de imagens externas).
+A CSP do `index.html` libera `tile.openstreetmap.org` (img-src).

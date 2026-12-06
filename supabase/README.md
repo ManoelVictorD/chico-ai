@@ -87,6 +87,23 @@ No SQL Editor do projeto, rode **nesta ordem**:
     em nível de aplicação (B8): tabela `rate_limit_buckets` + RPC
     `check_rate_limit()` usada pelas 5 Edge Functions (429 com
     `Retry-After`).
+15. `supabase/migrations/015_prevencao_reembolso_codigo.sql` —
+    prevenção: estado `reembolsado` no pedido (quando a devolução
+    consensual é executada, o pedido vai para `reembolsado` — o registro
+    na reclamação continua); código de retirada de 4 dígitos por entrega
+    (`deliveries.codigo_retirada`, gerado no banco) + `confirm_pickup` /
+    `confirm_delivery` (o servidor confere o código); confirmação de
+    recebimento pelo cliente (`confirm_receipt`, registrada no histórico);
+    cancelamento automático do pedido não confirmado em 15 min
+    (`cancel_unconfirmed_orders`, chamado pelo GitHub Actions a cada
+    5 min, com a anon key — sem `service_role`).
+16. `supabase/migrations/016_push_subscriptions.sql` — assinaturas de
+    Web Push (`push_subscriptions`: uma por aparelho, endpoint único,
+    RLS própria ou admin).
+17. `supabase/migrations/017_chat_partner.sql` — `chat_partner_id(p_order_id)`:
+    devolve a outra parte do chat do pedido (cliente ↔ dono do comércio),
+    só para quem é parte do pedido (SECURITY DEFINER; o cliente não vê
+    `businesses.owner_id` direto).
 
 Não há seed de comércios: o app nasce vazio e os comércios entram por
 cadastro do próprio comerciante, aprovado pelo admin.
@@ -372,3 +389,4 @@ segundo projeto) — ver `docs/backup-registros.md`.
 Segredos do workflow: só `SUPABASE_DB_PASSWORD` (GitHub Secret, já
 existente — o mesmo do workflow de migração). O dump contém dados reais —
 o artefato só é acessível a quem tem acesso ao repo e some após 7 dias.
+

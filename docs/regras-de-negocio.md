@@ -77,17 +77,25 @@
 ## 5. Acompanhamento (tracking) e notificações
 
 - **Timeline de status** do pedido: `enviado → confirmado → preparando →
-  a_caminho → entregue / cancelado` (mais `em_disputa` e
-  `problema_na_entrega`, ver §8). Cada mudança é registrada com timestamp
-  em `order_status_history` (auditoria + histórico do cliente) e notifica
-  cliente e comerciante em tempo real (Realtime).
+  a_caminho → entregue / cancelado` (mais `em_disputa`,
+  `problema_na_entrega` e `reembolsado`, ver §8). Cada mudança é registrada
+  com timestamp em `order_status_history` (auditoria + histórico do cliente)
+  e notifica cliente e comerciante em tempo real (Realtime). O cliente vê a
+  linha do tempo no detalhe do pedido (`#/pedidos` → "Ver detalhes").
+- **Cancelamento automático:** se o comerciante não confirmar o pedido em
+  **15 minutos**, o pedido é cancelado automaticamente
+  (`cancel_unconfirmed_orders`, GitHub Actions a cada 5 min) e o cliente é
+  avisado. O pedido nasce pendente — não fica parado esperando para sempre.
 - **Notificações** (in-app + registro na tabela `notifications`): pedido
   recebido, confirmado, em preparo, saiu para entrega, entregue, cancelado,
   entrega disponível/aceita/retirada/entregue, nova mensagem, reclamação
-  aberta/resolvida/padrão/reaberta, cupom gerado, devolução. O push nativo
-  (FCM/APNs) NÃO está implementado — é um passo à parte (precisa de
-  credencial de push e de uma Edge Function de envio); o in-app + o registro
-  já funcionam e são a base do push futuro.
+  aberta/resolvida/padrão/reaberta, cupom gerado, devolução. **Web Push
+  implementado (2026-12-06, grátis):** o usuário ativa em "Minha conta" →
+  "Notificações" e recebe os avisos mesmo com o app fechado (Android e
+  desktop; iOS só no PWA instalado, 16.4+). O push nativo por APNs (iOS)
+  NÃO existe — exige Apple Developer pago. A Edge Function `send-push`
+  envia (deploy pendente — navegador) e o service worker mostra a
+  notificação.
 - **Som de notificações:** quando uma notificação chega, o app toca um som
   curto (Web Audio API, tons gerados — sem arquivo, sem copyright). Dois
   tons: `pedido` (novo pedido — mais marcante, duas notas) e `suave` (o
@@ -107,8 +115,10 @@
   `cancelado`), a posição é APAGADA (trigger `cleanup_courier_location`).
   Não há rastreamento fora do horário de entrega.
 - **Mapa gratuito:** OpenStreetMap + Leaflet (sem chave, sem cobrança) e
-  Nominatim para geocodificação. NUNCA Google Maps (pago). A UI do mapa
-  entra no redesign do app; o back-end já está pronto.
+  Nominatim para geocodificação. NUNCA Google Maps (pago). **A UI do mapa
+  existe (2026-12-06):** no detalhe do pedido, durante a entrega ativa —
+  o ícone da moto se move (posição buscada a cada 10 s; o ponto verde é o
+  comércio). Sem posição, o cliente vê o status textual.
 
 ## 7. Promoções
 
@@ -117,13 +127,16 @@
   de início e fim**, **limite** opcional (quantidade máxima em promoção).
   Pode ativar e desativar quando quiser.
 - O produto em promoção mostra o preço promocional (com o preço original
-  riscado) e o selo "Promoção" (a UI é do redesign; o back-end devolve o
-  preço vigente pela função `preco_vigente`).
+  riscado) e o selo "Promoção" — no catálogo do comércio e na página de
+  ofertas. O comerciante cria/gerencia as promoções na aba Promoções do
+  painel (produto, % ou preço fixo, início/fim, limite opcional, ativar/
+  pausar/remover).
 - **O total do pedido usa o preço promocional, validado no servidor**
   (`place_order`): aplica a promoção ATIVA e VÁLIDA no momento do pedido;
   rejeita preço promocional inválido (expirada, desativada, preço que não
   bate). Se a promoção expirou entre o cliente ver o preço e fechar o
-  pedido, o pedido usa o preço NORMAL (e o cliente é avisado da mudança).
+  pedido, o pedido usa o preço NORMAL — e o carrinho AVISA explicitamente
+  o que mudou e pede uma segunda confirmação antes de fechar.
 - **Expiração automática:** a vigência é avaliada no momento do pedido
   (`ativo AND agora ENTRE início E fim AND limite não atingido`). Quando a
   data de fim chega, o preço volta ao normal sozinho.
@@ -167,12 +180,24 @@
 - **O Manoel NUNCA é o mediador/decisor.** O cliente nunca decide sozinho a
   resolução (ele abre a reclamação e, no máximo, reabre uma vez).
 - **Estados do pedido:** além de `enviado → confirmado → preparando →
-  a_caminho → entregue / cancelado`, há `em_disputa` (reclamação aberta) e
-  `problema_na_entrega` (a entrega falhou). Toda transição é registrada
-  (`order_status_history`) e auditada.
-- **Prevenção:** o comerciante CONFIRMA o pedido antes de preparar; confere
-  os itens antes de despachar; o motoboy confirma a retirada e a entrega; o
-  cliente confirma o recebimento. Cada confirmação é registrada.
+  a_caminho → entregue / cancelado`, há `em_disputa` (reclamação aberta),
+  `problema_na_entrega` (a entrega falhou) e `reembolsado` (a devolução
+  consensual foi executada — o registro na reclamação continua, os dois
+  coexistem). Toda transição é registrada (`order_status_history`) e
+  auditada. O estado `reembolsado` aparece na linha do tempo do pedido.
+- **Prevenção:** o comerciante CONFIRMA o pedido antes de preparar (se não
+  confirmar em 15 min, o pedido é cancelado automaticamente); confere os
+  itens antes de despachar; o motoboy confirma a retirada e a entrega com
+  o código de 4 dígitos (`confirm_pickup` / `confirm_delivery` — o servidor
+  confere o código); o cliente confirma o recebimento (`confirm_receipt`).
+  Cada confirmação é registrada. O código de retirada é gerado no banco por
+  entrega (`deliveries.codigo_retirada`) e aparece para o cliente (detalhe
+  do pedido), o motoboy (painel dele) e o comércio (painel).
+- **Onde o cliente e o comércio resolvem:** o cliente abre e acompanha a
+  reclamação no detalhe do pedido (com foto opcional — enviada ao bucket
+  `fotos` —, resposta, cupom gerado, reabertura única e aceite/recusa da
+  devolução); o comércio responde na aba Reclamações do painel (opções
+  pré-definidas, cupom gerado, confirmação da devolução executada).
 - **Cenários de erro mapeados** (cada um com estado, notificação e resolução):
   item errado, item faltando, atraso, cancelamento (por qualquer lado),
   pagamento com problema, qualidade ruim, endereço errado, comerciante não
@@ -243,9 +268,15 @@
   nenhuma senha é compartilhada, o Supabase gerencia os tokens). Nenhuma some.
 - **2FA por SMS está FORA do escopo** (decisão do Manoel, ~14:47): exige
   provedor de SMS pago (conflita com custo zero) e gera carga de suporte.
-  O 2FA por aplicativo autenticador (TOTP — gratuito) fica como item
-  FUTURO/OPCIONAL a avaliar depois. O login continua seguro com senha forte,
+  O 2FA por aplicativo autenticador (TOTP — gratuito) está IMPLEMENTADO
+  para o admin (2026-12-06): inscrição com QR + código de 6 dígitos em
+  `#/admin` → "Verificação em duas etapas" (`src/lib/mfa.ts`,
+  `supabase.auth.mfa`). Sem bloqueio de acesso: o admin sem MFA vê o aviso,
+  mas não é trancado para fora. O login continua seguro com senha forte,
   confirmação de e-mail, expiração de sessão e proteção contra força bruta.
+- **Senha (baseline B1):** mínimo de **12 caracteres**, com letra e número —
+  vale para cadastro e troca de senha (`src/api/auth.ts`); o login existente
+  não quebra (quem já tem senha de 8 caracteres continua entrando).
 - **PWA híbrido:** o Chico Aí é um PWA — funciona em Android, iOS e desktop
   com um único código (instalável no Android Chrome e no iOS Safari).
 
@@ -253,11 +284,14 @@
 
 - **FAQ / central de ajuda:** `help_articles` (5 artigos: como pedir,
   como pagar, entrega/retirada, cadastrar comércio, assinatura do comerciante).
+  A tela `#/ajuda` mostra os artigos e abre tickets.
 - **Canal de suporte:** `support_tickets` (status aberto → em_atendimento →
   resolvido/fechado; `atendido_por` = `humano` / `agente_ia`; `agente_id`).
-  A princípio o suporte é o Manoel (com a ajuda da Pôti). Depois, quando
-  crescer, um TIME DE AGENTES DE IA vai cuidar do suporte — a arquitetura já
-  está aberta para isso (o canal pode ser atendido por agentes).
+  O usuário abre o ticket em `#/ajuda` escolhendo o canal (app, WhatsApp ou
+  e-mail) e acompanha a resposta na mesma tela. A princípio o suporte é o
+  Manoel (com a ajuda da Pôti). Depois, quando crescer, um TIME DE AGENTES
+  DE IA vai cuidar do suporte — a arquitetura já está aberta para isso (o
+  canal pode ser atendido por agentes).
 - **UX intuitiva:** dados claros, bons padrões, respostas consistentes — nada
   que confunda quem usa.
 
@@ -273,3 +307,4 @@
 
 - Só APIs/serviços GRATUITOS (Supabase Free + GitHub Pages Free + MP
   gratuito + OpenStreetMap). Ver `docs/custo-zero.md` e `docs/escala.md`.
+
