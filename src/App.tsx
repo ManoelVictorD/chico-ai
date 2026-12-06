@@ -1,5 +1,9 @@
 // Chico Aí — shell do app: roteamento por hash (#/), carregamento dos dados,
 // carrinho (persistido no aparelho), navegação inferior e rodapé.
+// O app é ONLINE e EXIGE o Supabase: sem VITE_SUPABASE_URL +
+// VITE_SUPABASE_ANON_KEY, mostra a tela de "configuração pendente" e não
+// chama o back-end. O app nasce VAZIO (sem comércios) — os comércios
+// entram por cadastro do próprio comerciante, aprovado pelo admin.
 // Rotas: #/ (início) · #/categoria/:id · #/negocio/:id · #/ofertas ·
 // #/favoritos · #/carrinho · #/pedidos · #/comerciante (cadastro) ·
 // #/painel (comerciante) · #/admin · #/conta · #/privacidade.
@@ -7,7 +11,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { repo } from './api/directory';
 import { authAvailable, getCurrentUser, type AuthUser } from './api/auth';
-import { dataMode } from './lib/supabase';
+import { isSupabaseConfigured } from './lib/supabase';
+import { lerRetornoMercadoPago } from './lib/mercadopago';
 import { CITY_NAME, CITY_POPULATION } from './lib/config';
 import {
   addToCart,
@@ -98,12 +103,11 @@ export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [cart, setCart] = useState<CartState>(() => parseCart(localStorage.getItem(CART_KEY)));
   const [toast, setToast] = useState<string | null>(null);
-  const [lastOrder, setLastOrder] = useState<{ order: Order; pixCopiaCola: string | null } | null>(null);
+  const [lastOrder, setLastOrder] = useState<{ order: Order; pixCopiaCola: string | null; mpError?: string | null } | null>(null);
   const [myOrders, setMyOrders] = useState<Order[]>([]);
   const [myBusinesses, setMyBusinesses] = useState<Business[]>([]);
   const [installPrompt, setInstallPrompt] = useState<Event | null>(null);
 
-  const mode = dataMode();
   const favorites = useMemo(
     () => businesses.filter((b) => favoriteIds.has(b.id)),
     [businesses, favoriteIds],
@@ -140,9 +144,15 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
+    // Sem Supabase configurado o app NÃO funciona: mostra a tela de
+    // "configuração pendente" e não chama o back-end (nada de fingir
+    // que funciona offline — o back-end faz parte do app).
+    if (!isSupabaseConfigured()) {
+      setLoading(false);
+      return;
+    }
     (async () => {
       try {
-        await repo().ensureSeeded();
         await refreshDirectory();
         if (authAvailable()) {
           const u = await getCurrentUser();
@@ -159,7 +169,24 @@ export default function App() {
     };
   }, [refreshDirectory]);
 
-  // Roteamento por hash (o PWA é uma SPA; o hash sobrevive ao offline).
+  // Retorno do Mercado Pago (após pagar com cartão): o webhook é quem
+  // confirma o pagamento de fato — aqui só avisamos o cliente. O status
+  // do pedido vem do banco (tela "Meus pedidos").
+  useEffect(() => {
+    const retorno = lerRetornoMercadoPago(window.location.hash);
+    if (!retorno) return;
+    showToast(
+      retorno === 'aprovado'
+        ? 'Pagamento aprovado! O comércio já recebeu seu pedido.'
+        : retorno === 'pendente'
+          ? 'Pagamento pendente no Mercado Pago — acompanhe em "Meus pedidos".'
+          : 'O pagamento não foi aprovado. Tente de novo ou escolha outra forma de pagar.',
+    );
+    // Limpa o parâmetro da URL para não repetir o aviso.
+    window.history.replaceState(null, '', window.location.pathname + '#/pedidos');
+  }, []);
+
+  // Roteamento por hash (o PWA é uma SPA; o hash funciona no GitHub Pages).
   useEffect(() => {
     const onHash = () => {
       setRoute(parseRoute(window.location.hash));
@@ -207,6 +234,12 @@ export default function App() {
   }, [route.name, user]);
 
   async function handleToggleFavorite(id: string) {
+    // Favorito exige conta (fica salvo na conta, em mais de um aparelho).
+    if (!user) {
+      showToast('Entre com sua conta para favoritar — é grátis.');
+      navigate('#/conta');
+      return;
+    }
     try {
       const nowFav = await repo().toggleFavorite(id);
       setFavoriteIds((prev) => {
@@ -235,8 +268,8 @@ export default function App() {
     setCart((prev) => setCartQty(prev, productId, qty));
   }
 
-  function handleOrderPlaced(order: Order, pixCopiaCola: string | null) {
-    setLastOrder({ order, pixCopiaCola });
+  function handleOrderPlaced(order: Order, pixCopiaCola: string | null, mpError?: string | null) {
+    setLastOrder({ order, pixCopiaCola, mpError });
     setCart(EMPTY_CART);
     setMyOrders((prev) => [order, ...prev]);
   }
@@ -282,7 +315,23 @@ export default function App() {
       </header>
 
       <main className="main">
-        {loading ? (
+        {!isSupabaseConfigured() ? (
+          <div className="card">
+            <h2 className="section-title" style={{ marginBottom: 8 }}>Configuração pendente</h2>
+            <p className="meta" style={{ margin: 0 }}>
+              O Chico Aí é um aplicativo online e precisa do back-end configurado
+              para funcionar (banco de dados, login e pedidos). O back-end ainda
+              não foi ligado neste ambiente — sem ele, o app não finge que
+              funciona: nenhum comércio aparece e nenhum pedido pode ser feito.
+              Se você é o administrador, configure as variáveis{' '}
+              <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code>{' '}
+              (guia em <code>supabase/README.md</code>) e recarregue a página.
+            </p>
+            <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 12 }} onClick={() => window.location.reload()}>
+              Tentar de novo
+            </button>
+          </div>
+        ) : loading ? (
           <div className="card">
             <p className="meta" style={{ margin: 0 }}>Abrindo o comércio da cidade…</p>
           </div>
@@ -297,7 +346,7 @@ export default function App() {
           <>
             {installPrompt ? (
               <div className="install-banner">
-                <p>Instale o Chico Aí na tela inicial — abre como app, mesmo sem internet.</p>
+                <p>Instale o Chico Aí na tela inicial — abre como app, direto no seu celular.</p>
                 <button type="button" className="btn btn-primary" onClick={handleInstall}>
                   Instalar o app
                 </button>
@@ -383,6 +432,7 @@ export default function App() {
                   order={lastOrder.order}
                   business={businesses.find((b) => b.id === lastOrder.order.business_id) ?? null}
                   pixCopiaCola={lastOrder.pixCopiaCola}
+                  mpError={lastOrder.mpError ?? null}
                   onBackHome={() => {
                     setLastOrder(null);
                     navigate('#/');
@@ -396,6 +446,8 @@ export default function App() {
                 <CartView
                   cart={cart}
                   business={cartBusiness}
+                  user={user}
+                  onGoToAccount={() => navigate('#/conta')}
                   onSetQty={handleSetQtyById}
                   onClearCart={() => setCart(EMPTY_CART)}
                   onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
@@ -408,6 +460,8 @@ export default function App() {
 
             {route.name === 'merchant' ? (
               <MerchantView
+                user={user}
+                onGoToAccount={() => navigate('#/conta')}
                 onSubmitted={() => {
                   void refreshDirectory();
                 }}
@@ -420,12 +474,13 @@ export default function App() {
                 onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
                 onGoToRegister={() => navigate('#/comerciante')}
                 onGoToAccount={() => navigate('#/conta')}
-                needsLogin={mode === 'supabase' && !user}
+                needsLogin={!user}
+                onBusinessChanged={() => void refreshDirectory()}
               />
             ) : null}
 
             {route.name === 'admin' ? (
-              mode === 'supabase' && (!user || user.role !== 'admin') ? (
+              !user || user.role !== 'admin' ? (
                 <div className="card">
                   <p style={{ margin: 0 }}>
                     Esta área é só do administrador. Entre com a conta de admin para continuar.
@@ -440,29 +495,7 @@ export default function App() {
             ) : null}
 
             {route.name === 'account' ? (
-              mode === 'supabase' ? (
-                <AuthView user={user} onUserChange={setUser} />
-              ) : (
-                <div className="card">
-                  <h2 className="section-title" style={{ marginBottom: 8 }}>Minha conta</h2>
-                  <p className="meta" style={{ margin: 0 }}>
-                    Neste aparelho o app funciona sem conta: favoritos e carrinho ficam salvos
-                    aqui. A conta (com login) só existe quando o Supabase estiver ligado —
-                    veja o README para ativar o back-end gratuito.
-                  </p>
-                  <div className="btn-row" style={{ marginTop: 12 }}>
-                    <button type="button" className="btn btn-primary" onClick={() => navigate('#/painel')}>
-                      Painel do meu comércio
-                    </button>
-                    <button type="button" className="btn btn-outline" onClick={() => navigate('#/pedidos')}>
-                      Meus pedidos
-                    </button>
-                    <button type="button" className="btn btn-outline" onClick={() => navigate('#/admin')}>
-                      Área do admin
-                    </button>
-                  </div>
-                </div>
-              )
+              <AuthView user={user} onUserChange={setUser} />
             ) : null}
 
             {route.name === 'privacy' ? <PrivacyView /> : null}
@@ -477,7 +510,6 @@ export default function App() {
           <a href="#/privacidade">Privacidade</a> · <a href="#/comerciante">Cadastrar meu negócio</a> ·{' '}
           <a href="#/painel">Painel do comerciante</a> · <a href="#/admin">Admin</a>
           <br />
-          Modo: {mode === 'local' ? 'offline (neste aparelho)' : 'online (Supabase)'} ·{' '}
           {businesses.length} comércios no ar
         </p>
       </footer>

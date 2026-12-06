@@ -2,7 +2,7 @@
  * Verde folha (feira/mercado) + âmbar (oferta) sobre creme quente.
  * Texto grande (base 18px), botões grandes (mín. 52px), contraste alto,
  * poucos passos até o contato. Fonte Nunito Variable EMPACOTADA no app
- * (sem CDN — o app tem que carregar em 3G e abrir offline). */
+ * (sem CDN — o app tem que carregar em 3G). */
 
 :root {
   --green: #1e6b3c;

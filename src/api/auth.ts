@@ -1,10 +1,15 @@
-// Autenticação via Supabase Auth — o app é local-first e funciona SEM conta
-// para moradores (ver o diretório, favoritar no aparelho, pedir por WhatsApp).
-// A conta é necessária SÓ para: comerciante (gerenciar seu negócio/pedidos),
-// admin, favoritos em mais de um aparelho e pedidos com histórico.
-// Email + senha forte (mín. 8 caracteres, com letra e número). OTP por
-// WhatsApp/telefone NÃO cabe no free tier do Supabase (exige Twilio pago) —
-// registrado em docs/architecture.md como limitação honesta do free tier.
+// Autenticação via Supabase Auth — o app é ONLINE e a conta é OBRIGATÓRIA
+// para pedir, favoritar e gerenciar um comércio (como no iFood: navegar
+// no diretório é livre, mas pedir e vender exigem conta). Sem conta não
+// há pedido, favorito nem cadastro de comerciante.
+//
+// Cadastro do usuário (estilo iFood): nome, e-mail, telefone e endereço
+// de entrega; senha forte (mín. 8 caracteres, com letra e número).
+// Recuperação de senha por e-mail (link do Supabase). Edição de perfil
+// (nome, telefone, endereço) na tela da conta.
+// OTP por WhatsApp/telefone NÃO cabe no free tier do Supabase (exige
+// Twilio pago) — registrado em docs/architecture.md como limitação
+// honesta do free tier.
 
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
 
@@ -13,11 +18,29 @@ export type UserRole = 'morador' | 'comerciante' | 'admin';
 export interface AuthUser {
   id: string;
   email: string | null;
+  /** Nome do usuário (perfil). */
+  nome: string | null;
+  /** Telefone (perfil, E.164). */
+  telefone: string | null;
+  /** Endereço de entrega (perfil). */
+  endereco: string | null;
+  /** Complemento do endereço (perfil). */
+  endereco_complemento: string | null;
+  /** Ponto de referência (perfil). */
+  endereco_referencia: string | null;
   role: UserRole;
 }
 
 export function authAvailable(): boolean {
   return isSupabaseConfigured();
+}
+
+export interface UserProfileData {
+  nome: string | null;
+  telefone: string | null;
+  endereco: string | null;
+  endereco_complemento: string | null;
+  endereco_referencia: string | null;
 }
 
 /** Sessão atual (null se não logado ou sem Supabase). */
@@ -27,37 +50,72 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   const { data } = await client.auth.getSession();
   const session = data.session;
   if (!session) return null;
-  // O papel vem do perfil (tabela profiles) — nunca do token do cliente.
+  // O perfil vem da tabela profiles — nunca do token do cliente.
   const { data: profile } = await client
     .from('profiles')
-    .select('role')
+    .select('role, nome, telefone, endereco, endereco_complemento, endereco_referencia')
     .eq('id', session.user.id)
     .maybeSingle();
-  const role = (profile?.role as UserRole | undefined) ?? 'morador';
-  return { id: session.user.id, email: session.user.email ?? null, role };
+  const p = (profile ?? {}) as Record<string, string | null>;
+  return {
+    id: session.user.id,
+    email: session.user.email ?? null,
+    nome: p.nome ?? null,
+    telefone: p.telefone ?? null,
+    endereco: p.endereco ?? null,
+    endereco_complemento: p.endereco_complemento ?? null,
+    endereco_referencia: p.endereco_referencia ?? null,
+    role: (p.role as UserRole | undefined) ?? 'morador',
+  };
+}
+
+export interface SignUpInput {
+  email: string;
+  password: string;
+  nome: string;
+  /** Telefone (opcional no cadastro; exigido para pedir com entrega). */
+  telefone?: string | null;
+  /** Endereço de entrega (opcional no cadastro; exigido para pedir). */
+  endereco?: string | null;
+  endereco_complemento?: string | null;
+  endereco_referencia?: string | null;
 }
 
 /** Cadastro com email + senha forte. O perfil nasce 'morador' (trigger). */
-export async function signUp(email: string, password: string, nome: string): Promise<AuthUser> {
+export async function signUp(input: SignUpInput): Promise<AuthUser> {
   const client = getSupabase();
   if (!client) throw new Error('Supabase não configurado.');
-  validatePassword(password);
+  validatePassword(input.password);
   const { data, error } = await client.auth.signUp({
-    email: email.trim().toLowerCase(),
-    password,
-    options: { data: { nome: nome.trim() } },
+    email: input.email.trim().toLowerCase(),
+    password: input.password,
+    options: {
+      data: {
+        nome: input.nome.trim(),
+        telefone: input.telefone?.trim() || null,
+        endereco: input.endereco?.trim() || null,
+        endereco_complemento: input.endereco_complemento?.trim() || null,
+        endereco_referencia: input.endereco_referencia?.trim() || null,
+      },
+    },
   });
   if (error) throw new Error(traduzirErroAuth(error.message));
   if (!data.user) throw new Error('Não foi possível criar a conta.');
   const { data: profile } = await client
     .from('profiles')
-    .select('role')
+    .select('role, nome, telefone, endereco, endereco_complemento, endereco_referencia')
     .eq('id', data.user.id)
     .maybeSingle();
+  const p = (profile ?? {}) as Record<string, string | null>;
   return {
     id: data.user.id,
     email: data.user.email ?? null,
-    role: (profile?.role as UserRole | undefined) ?? 'morador',
+    nome: p.nome ?? input.nome.trim(),
+    telefone: p.telefone ?? input.telefone?.trim() ?? null,
+    endereco: p.endereco ?? input.endereco?.trim() ?? null,
+    endereco_complemento: p.endereco_complemento ?? input.endereco_complemento?.trim() ?? null,
+    endereco_referencia: p.endereco_referencia ?? input.endereco_referencia?.trim() ?? null,
+    role: (p.role as UserRole | undefined) ?? 'morador',
   };
 }
 
@@ -70,22 +128,46 @@ export async function signIn(email: string, password: string): Promise<AuthUser>
   });
   if (error) throw new Error(traduzirErroAuth(error.message));
   if (!data.user) throw new Error('Não foi possível entrar.');
-  const { data: profile } = await client
-    .from('profiles')
-    .select('role')
-    .eq('id', data.user.id)
-    .maybeSingle();
-  return {
-    id: data.user.id,
-    email: data.user.email ?? null,
-    role: (profile?.role as UserRole | undefined) ?? 'morador',
-  };
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Não foi possível carregar seu perfil.');
+  return user;
 }
 
 export async function signOut(): Promise<void> {
   const client = getSupabase();
   if (!client) return;
   await client.auth.signOut();
+}
+
+/** Atualiza o perfil do usuário logado (nome, telefone, endereço).
+ *  O papel NÃO pode ser alterado aqui (só o admin muda papel). */
+export async function updateProfile(patch: Partial<UserProfileData>): Promise<AuthUser> {
+  const client = getSupabase();
+  if (!client) throw new Error('Supabase não configurado.');
+  const { data: session } = await client.auth.getSession();
+  if (!session.session) throw new Error('Entre com sua conta para editar o perfil.');
+  const update: Record<string, string | null> = { updated_at: new Date().toISOString() };
+  if (patch.nome !== undefined) {
+    const nome = patch.nome?.trim() ?? '';
+    if (nome.length < 2) throw new Error('Informe seu nome (mín. 2 letras).');
+    update.nome = nome;
+  }
+  if (patch.telefone !== undefined) update.telefone = patch.telefone?.trim() || null;
+  if (patch.endereco !== undefined) update.endereco = patch.endereco?.trim() || null;
+  if (patch.endereco_complemento !== undefined) {
+    update.endereco_complemento = patch.endereco_complemento?.trim() || null;
+  }
+  if (patch.endereco_referencia !== undefined) {
+    update.endereco_referencia = patch.endereco_referencia?.trim() || null;
+  }
+  const { error } = await client
+    .from('profiles')
+    .update(update)
+    .eq('id', session.session.user.id);
+  if (error) throw new Error(`Não foi possível salvar o perfil: ${error.message}`);
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Não foi possível carregar seu perfil.');
+  return user;
 }
 
 /** Recuperação de senha por e-mail (link de redefinição do Supabase). */

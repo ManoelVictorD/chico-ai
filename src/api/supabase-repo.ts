@@ -1,11 +1,11 @@
-// Repositório SUPABASE (Postgres + RLS) — o backend de produção (free tier).
-// Ativo quando VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY estão definidos.
-// SEGURANÇA: o cliente usa SÓ a anon key; a proteção é o RLS (migração
-// 001_init.sql). O total do pedido é calculado no SERVIDOR (função
-// place_order) — o cliente nunca define o total. A service_role key NUNCA
-// entra aqui.
+// Repositório SUPABASE (Postgres + RLS) — o ÚNICO back-end do Chico Aí
+// (free tier). Ativo sempre — o app é online e exige o Supabase.
+// SEGURANÇA: o cliente usa SÓ a anon key; a proteção é o RLS (migrações
+// 001_init.sql + 002_perfil_mercadopago.sql). O total do pedido é
+// calculado no SERVIDOR (função place_order) — o cliente nunca define
+// o total. A service_role key NUNCA entra aqui.
 
-import { getSupabase, isSupabaseConfigured } from '../lib/supabase';
+import { getSupabase } from '../lib/supabase';
 import { buildPixPayload } from '../lib/pix';
 import { isOpenNow } from '../lib/hours';
 import { searchBusinesses } from '../lib/search';
@@ -58,6 +58,18 @@ function toBusiness(row: Record<string, unknown>): Business {
     plano_ate: (row.plano_ate as string | null) ?? null,
     fonte: (row.fonte as string | null) ?? null,
     observacao: (row.observacao as string | null) ?? null,
+    cnpj: (row.cnpj as string | null) ?? null,
+    aceita_entrega: row.aceita_entrega !== false,
+    aceita_retirada: row.aceita_retirada !== false,
+    taxa_entrega_centavos: (row.taxa_entrega_centavos as number) ?? 0,
+    pedido_minimo_centavos: (row.pedido_minimo_centavos as number) ?? 0,
+    tempo_preparo_min: (row.tempo_preparo_min as number | null) ?? null,
+    mp_public_key: (row.mp_public_key as string | null) ?? null,
+    mp_taxa_percentual: (row.mp_taxa_percentual as number | null) ?? null,
+    mp_ativo: Boolean(row.mp_ativo),
+    // O access token NUNCA vem para o cliente — só se ele está configurado.
+    mp_access_token_configurado: Boolean(row.mp_access_token_vault_id),
+    mp_webhook_secret_configurado: Boolean(row.mp_webhook_secret_vault_id),
     visualizacoes: (row.visualizacoes as number) ?? 0,
     cliques_whatsapp: (row.cliques_whatsapp as number) ?? 0,
     criado_em: row.created_at as string,
@@ -104,6 +116,10 @@ function toOrder(row: Record<string, unknown>): Order {
     entrega: (row.entrega as string | null) ?? null,
     observacao: (row.observacao as string | null) ?? null,
     pix_copia_cola: (row.pix_copia_cola as string | null) ?? null,
+    mp_preference_id: (row.mp_preference_id as string | null) ?? null,
+    mp_init_point: (row.mp_init_point as string | null) ?? null,
+    mp_payment_id: (row.mp_payment_id as string | null) ?? null,
+    mp_status: (row.mp_status as string | null) ?? null,
     status: row.status as Order['status'],
     criado_em: row.created_at as string,
     atualizado_em: row.updated_at as string,
@@ -122,16 +138,8 @@ function toCategory(row: Record<string, unknown>): CategoryRecord {
 export class SupabaseRepository implements DirectoryRepository {
   readonly mode = 'supabase' as const;
 
-  static isAvailable(): boolean {
-    return isSupabaseConfigured();
-  }
-
   private client(): SupabaseClient {
     return mustClient();
-  }
-
-  async ensureSeeded(): Promise<void> {
-    // No Supabase o seed é feito por SQL (supabase/seed.sql) — nada a fazer.
   }
 
   async listActiveBusinesses(): Promise<Business[]> {
@@ -338,6 +346,7 @@ export class SupabaseRepository implements DirectoryRepository {
       p_entrega: input.entrega,
       p_observacao: input.observacao,
       p_pix_copia_cola: null,
+      p_retirada: input.retirada ?? false,
     });
     if (error) throw new Error(`Falha ao enviar pedido: ${error.message}`);
     const orderId = data as string;
@@ -448,6 +457,11 @@ export class SupabaseRepository implements DirectoryRepository {
   async submitMerchantRegistration(input: MerchantRegistrationInput): Promise<MerchantRegistration> {
     const parsed = merchantRegistrationSchema.parse(input);
     const { data: session } = await this.client().auth.getSession();
+    // O cadastro de comerciante EXIGE conta (iFood): o comércio fica
+    // vinculado ao usuário que cadastrou, para ele gerenciar depois.
+    if (!session.session) {
+      throw new Error('Crie sua conta (ou entre) antes de cadastrar o negócio — o comércio fica vinculado a ela.');
+    }
     const id = `RG-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const businessId = `FD-N${Date.now().toString(36)}`;
     let categoriaId = parsed.categoria_id;
@@ -468,7 +482,7 @@ export class SupabaseRepository implements DirectoryRepository {
       }
       categoriaId = slug;
     }
-    const ownerId = session.session?.user.id ?? null;
+    const ownerId = session.session.user.id;
     const { data, error } = await this.client()
       .from('registrations')
       .insert({
@@ -486,6 +500,15 @@ export class SupabaseRepository implements DirectoryRepository {
         pix_tipo: parsed.pix_tipo || null,
         horario_texto: parsed.horario_texto || null,
         nome_contato: parsed.nome_contato || null,
+        cnpj: parsed.cnpj || null,
+        foto_url: parsed.foto_url || null,
+        aceita_entrega: parsed.aceita_entrega ?? true,
+        aceita_retirada: parsed.aceita_retirada ?? true,
+        taxa_entrega_centavos: parsed.taxa_entrega_centavos ?? 0,
+        pedido_minimo_centavos: parsed.pedido_minimo_centavos ?? 0,
+        tempo_preparo_min: parsed.tempo_preparo_min ?? null,
+        mp_public_key: parsed.mp_public_key || null,
+        mp_taxa_percentual: parsed.mp_taxa_percentual ?? null,
         owner_id: ownerId,
         status: 'pendente',
       })
@@ -493,7 +516,7 @@ export class SupabaseRepository implements DirectoryRepository {
       .single();
     if (error) throw new Error(`Falha ao enviar cadastro: ${error.message}`);
     // Cria o comércio pendente vinculado (o RLS exige owner_id = auth.uid()
-    // e status='pendente' — o cadastro do levantamento nasce pendente).
+    // e status='pendente' — o cadastro do comerciante nasce pendente).
     const { error: bizError } = await this.client().from('businesses').insert({
       id: businessId,
       owner_id: ownerId,
@@ -508,11 +531,21 @@ export class SupabaseRepository implements DirectoryRepository {
       pix_chave: parsed.pix_chave || null,
       pix_tipo: parsed.pix_tipo || null,
       horario_original: parsed.horario_texto || null,
+      foto_url: parsed.foto_url || null,
       verificado: false,
       status: 'pendente',
       plano_status: 'trial',
       fonte: 'cadastro do comerciante',
       observacao: `Cadastro via app (registro ${id}).`,
+      cnpj: parsed.cnpj || null,
+      aceita_entrega: parsed.aceita_entrega ?? true,
+      aceita_retirada: parsed.aceita_retirada ?? true,
+      taxa_entrega_centavos: parsed.taxa_entrega_centavos ?? 0,
+      pedido_minimo_centavos: parsed.pedido_minimo_centavos ?? 0,
+      tempo_preparo_min: parsed.tempo_preparo_min ?? null,
+      mp_public_key: parsed.mp_public_key || null,
+      mp_taxa_percentual: parsed.mp_taxa_percentual ?? null,
+      mp_ativo: false,
     });
     if (bizError) throw new Error(`Cadastro criado, mas o comércio não entrou: ${bizError.message}`);
     const row = data as Record<string, unknown>;
@@ -531,6 +564,14 @@ export class SupabaseRepository implements DirectoryRepository {
       pix_tipo: (row.pix_tipo as MerchantRegistration['pix_tipo']) ?? null,
       horario_texto: (row.horario_texto as string | null) ?? null,
       nome_contato: (row.nome_contato as string | null) ?? null,
+      cnpj: (row.cnpj as string | null) ?? null,
+      aceita_entrega: row.aceita_entrega !== false,
+      aceita_retirada: row.aceita_retirada !== false,
+      taxa_entrega_centavos: (row.taxa_entrega_centavos as number) ?? 0,
+      pedido_minimo_centavos: (row.pedido_minimo_centavos as number) ?? 0,
+      tempo_preparo_min: (row.tempo_preparo_min as number | null) ?? null,
+      mp_public_key: (row.mp_public_key as string | null) ?? null,
+      mp_taxa_percentual: (row.mp_taxa_percentual as number | null) ?? null,
       status: row.status as MerchantRegistration['status'],
       motivo_rejeicao: (row.motivo_rejeicao as string | null) ?? null,
       criado_em: row.created_at as string,
@@ -583,6 +624,14 @@ export class SupabaseRepository implements DirectoryRepository {
         pix_tipo: (r.pix_tipo as MerchantRegistration['pix_tipo']) ?? null,
         horario_texto: (r.horario_texto as string | null) ?? null,
         nome_contato: (r.nome_contato as string | null) ?? null,
+        cnpj: (r.cnpj as string | null) ?? null,
+        aceita_entrega: r.aceita_entrega !== false,
+        aceita_retirada: r.aceita_retirada !== false,
+        taxa_entrega_centavos: (r.taxa_entrega_centavos as number) ?? 0,
+        pedido_minimo_centavos: (r.pedido_minimo_centavos as number) ?? 0,
+        tempo_preparo_min: (r.tempo_preparo_min as number | null) ?? null,
+        mp_public_key: (r.mp_public_key as string | null) ?? null,
+        mp_taxa_percentual: (r.mp_taxa_percentual as number | null) ?? null,
         status: r.status as MerchantRegistration['status'],
         motivo_rejeicao: (r.motivo_rejeicao as string | null) ?? null,
         criado_em: r.created_at as string,
@@ -628,6 +677,16 @@ export class SupabaseRepository implements DirectoryRepository {
         | 'horario'
         | 'pix_chave'
         | 'pix_tipo'
+        | 'foto_url'
+        | 'cnpj'
+        | 'aceita_entrega'
+        | 'aceita_retirada'
+        | 'taxa_entrega_centavos'
+        | 'pedido_minimo_centavos'
+        | 'tempo_preparo_min'
+        | 'mp_public_key'
+        | 'mp_taxa_percentual'
+        | 'mp_ativo'
       >
     >,
   ): Promise<void> {

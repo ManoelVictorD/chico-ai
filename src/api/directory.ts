@@ -1,21 +1,14 @@
-// Fachada do repositório: escolhe o backend ativo e expõe uma única API
-// para as telas. Local-first: sem Supabase configurado, tudo roda no
-// IndexedDB do aparelho (offline, sem conta). Com Supabase configurado,
-// o mesmo código usa o Postgres + RLS. As telas NUNCA sabem qual backend
-// está ativo — só o modo ('local' | 'supabase'), exibido no rodapé.
-// (A implementação antiga, só-Dexie, foi movida para src/api/local-repo.ts.)
+// Fachada do repositório: o Chico Aí tem UM back-end — o Supabase
+// (Postgres + RLS). Não existe modo local/offline: sem Supabase
+// configurado o app mostra a tela de "configuração pendente" e nem
+// chega a chamar o repositório (ver App.tsx). As telas chamam SEMPRE
+// esta fachada — nunca o Supabase direto.
 
-import { isSupabaseConfigured } from '../lib/supabase';
-import { localRepo } from './local-repo';
-import type { DirectoryRepository } from './repository';
 import { supabaseRepo } from './supabase-repo';
-
-export function getRepository(): DirectoryRepository {
-  return isSupabaseConfigured() ? supabaseRepo : localRepo;
-}
+import type { DirectoryRepository } from './repository';
 
 export function repo(): DirectoryRepository {
-  return getRepository();
+  return supabaseRepo;
 }
 
 export type { DirectoryRepository };

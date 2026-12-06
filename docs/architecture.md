@@ -2,28 +2,28 @@
 
 ## Visão geral
 
-PWA mobile-first (React 18 + Vite 6 + TypeScript), **local-first com
-upgrade para back-end**: sem nenhuma configuração, o app funciona
-100% no aparelho (IndexedDB via Dexie, offline, com o seed dos 37
-comércios). Com `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`
-configurados, o mesmo código passa a usar o Supabase (Postgres + Auth
-+ Storage, free tier) — as telas nunca sabem qual back-end está ativo.
+PWA mobile-first (React 18 + Vite 6 + TypeScript), **online, com back-end
+único: Supabase** (Postgres + Auth + Storage + Edge Functions, free tier).
+Sem `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` o app mostra a tela
+de "configuração pendente" e não funciona — não há modo local/offline nem
+fallback silencioso. O app nasce **vazio** (sem comércios): os comércios
+entram por cadastro do próprio comerciante, aprovado pelo admin.
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  Telas (src/views) — nunca falam com Dexie/Supabase    │
+│  Telas (src/views) — nunca falam com o Supabase         │
 │  diretamente; só com a interface DirectoryRepository   │
 └──────────────────────┬──────────────────────────────────┘
                        │ repo() — src/api/directory.ts
-        ┌──────────────┴──────────────┐
-        ▼                             ▼
-  LocalRepository              SupabaseRepository
-  (Dexie/IndexedDB)            (Postgres + RLS)
-  offline, sem conta           anon key + RLS
-        │                             │
-        ▼                             ▼
-  src/db/db.ts                 supabase/migrations/001_init.sql
-  (seed local)                 (RLS + place_order + audit)
+                       ▼
+              SupabaseRepository
+              (Postgres + RLS)
+              anon key + RLS
+                       │
+                       ▼
+              supabase/migrations/001_init.sql
+              supabase/migrations/002_perfil_mercadopago.sql
+              (RLS + place_order + audit + Mercado Pago)
 ```
 
 ## Camadas
@@ -31,45 +31,70 @@ configurados, o mesmo código passa a usar o Supabase (Postgres + Auth
 | Camada | Arquivo(s) | Responsabilidade |
 |---|---|---|
 | Tipos | `src/lib/types.ts` | Contratos (Business, Product, Order, CartItem…); dinheiro em centavos inteiros |
-| Regras | `src/lib/hours.ts`, `search.ts`, `contacts.ts`, `money.ts`, `pix.ts`, `cart.ts`, `config.ts` | Horários (com virada de meia-noite), busca sem acento, links wa.me/tel/Maps, centavos, BR Code Pix, carrinho, monetização configurável |
-| Validação | `src/api/validation.ts` | Schemas zod (cadastro, oferta, produto) — espelham os CHECKs do banco |
-| Repositório | `src/api/repository.ts` (contrato), `local-repo.ts`, `supabase-repo.ts`, `directory.ts` (fachada) | Uma API para as telas; total do pedido calculado no repositório |
-| Auth | `src/api/auth.ts` | Supabase Auth (email+senha forte); papel vem do perfil, nunca do token |
-| Banco local | `src/db/db.ts` | Dexie v2 (businesses, products, orders, categories, offers, favorites, events, registrations) |
-| Banco remoto | `supabase/migrations/001_init.sql`, `supabase/seed.sql` | RLS em tudo + funções SECURITY DEFINER |
+| Regras | `src/lib/hours.ts`, `search.ts`, `contacts.ts`, `money.ts`, `pix.ts`, `cart.ts`, `config.ts`, `mercadopago.ts` | Horários (com virada de meia-noite), busca sem acento, links wa.me/tel/Maps, centavos, BR Code Pix, carrinho, monetização configurável, taxa e checkout do Mercado Pago |
+| Validação | `src/api/validation.ts` | Schemas zod (cadastro, perfil, oferta, produto, configurações de pagamento) — espelham os CHECKs do banco |
+| Repositório | `src/api/repository.ts` (contrato), `supabase-repo.ts`, `directory.ts` (fachada) | Uma API para as telas; total do pedido calculado no servidor |
+| Auth | `src/api/auth.ts` | Supabase Auth (email+senha forte, perfil com nome/telefone/endereço, recuperação por email); papel vem do perfil, nunca do token |
+| Banco remoto | `supabase/migrations/001_init.sql`, `002_perfil_mercadopago.sql` | RLS em tudo + funções SECURITY DEFINER |
+| Edge Functions | `supabase/functions/create-mp-preference/`, `mp-webhook/` | Checkout do Mercado Pago (service_role + Vault) e confirmação do pagamento (x-signature) |
 
 ## Fluxo do pedido (o coração do marketplace)
 
 1. Morador monta o carrinho (um comércio por vez; trocar de comércio
-   troca o carrinho, com aviso).
-2. Checkout: nome, entrega/retirada, observação, pagamento
-   (Pix / dinheiro / cartão na entrega).
-3. `placeOrder`:
-   - **Local:** o repositório busca cada produto no banco, valida
-     (existe, é do comércio, está disponível) e soma o preço **do
-     banco** — o preço que veio no carrinho é ignorado.
-   - **Supabase:** a função `place_order` (SECURITY DEFINER) faz o
-     mesmo no servidor e grava o **snapshot** (nome + preço do banco)
-     no pedido; o cliente não tem INSERT direto em `orders`.
+   troca o carrinho, com aviso). O pedido exige conta (login).
+2. Checkout: nome e endereço (pré-preenchidos do perfil), entrega ou
+   retirada, observação, pagamento (Pix / cartão online / dinheiro /
+   cartão na entrega). A taxa de entrega e o pedido mínimo do comércio
+   são mostrados; a taxa do Mercado Pago é mostrada quando o cartão
+   online é escolhido.
+3. `placeOrder` → função `place_order` (SECURITY DEFINER) no servidor:
+   valida cada item (existe, é do comércio, está disponível), soma o
+   preço **do banco** (o preço que veio no carrinho é ignorado), valida
+   o pedido mínimo, soma a taxa de entrega do comércio (lida do banco)
+   quando é entrega, calcula a comissão pela config e grava o
+   **snapshot** (nome + preço do banco) no pedido; o cliente não tem
+   INSERT direto em `orders`.
 4. Se Pix: o app gera o código copia-e-cola (BR Code) a partir da
    chave Pix do comerciante + total do pedido; a tela de confirmação
    mostra o código para copiar.
-5. O comerciante vê o pedido no painel e avança o status.
+5. Se cartão online: o app chama a Edge Function `create-mp-preference`,
+   que cria a preferência no Mercado Pago (com o access token do
+   comerciante, lido do Vault) e devolve o `init_point`; o cliente é
+   redirecionado ao Mercado Pago e paga lá. O webhook `mp-webhook`
+   confirma o pagamento (valida a assinatura) e o pedido vira
+   "confirmado".
+6. O comerciante vê o pedido no painel e avança o status.
+
+## Cadastro (estilo iFood)
+
+- **Usuário:** nome, e-mail, telefone e endereço de entrega; senha forte
+  (mín. 8 caracteres, letra + número); login, recuperação de senha por
+  e-mail e edição de perfil na tela da conta. Sem conta, dá para navegar
+  no diretório e ver ofertas; pedir, favoritar e gerenciar comércio
+  exigem conta.
+- **Comerciante:** nome do negócio, categoria (com "outro tipo" que
+  sugere/cria categoria), contato/WhatsApp, endereço, horários, chave
+  Pix, descrição, foto (URL em v1), CNPJ opcional, entrega/retirada,
+  taxa de entrega, pedido mínimo, tempo de preparo e Mercado Pago
+  (chave pública + taxa). O cadastro exige conta e nasce `pendente` —
+  o admin aprova (ou rejeita com motivo). O comércio fica vinculado ao
+  usuário que cadastrou (painel do comerciante).
 
 ## Monetização
 
 Config em `src/lib/config.ts` (`MONETIZACAO`) e, no Supabase, em
 `app_config` (chave `monetizacao`). Tipos: `a_definir` (padrão),
 `assinatura_mensal`, `comissao_por_pedido`. A comissão é calculada no
-servidor (`place_order`) ou no repositório local (`comissaoDoPedido`) —
-nunca no cliente. Valor/tipo são decisão do Manoel.
+servidor (`place_order`, sobre o subtotal dos itens — a taxa de entrega
+não entra) — nunca no cliente. Valor/tipo são decisão do Manoel.
 
 ## Segurança
 
 Ver `docs/THREAT-MODEL.md` e `SECURITY.md`. Resumo: RLS em todas as
 tabelas; Auth com papéis por trigger + anti-escalação; total do pedido
-no servidor; CSP + headers; segredos só em env; audit logging; CI com
-auditoria bloqueante (alta/crítica) + Gitleaks + Trivy.
+no servidor; segredos do Mercado Pago no Vault (só a Edge Function lê);
+webhook com validação HMAC; CSP + headers; segredos só em env; audit
+logging; CI com auditoria bloqueante (alta/crítica) + Gitleaks + Trivy.
 
 ## Limitações honestas do free tier
 
@@ -83,33 +108,37 @@ auditoria bloqueante (alta/crítica) + Gitleaks + Trivy.
 
 ## Decisões
 
-- **Local-first, não "Supabase ou nada":** a cidade tem 4G instável;
-  o app precisa abrir sem sinal. O Supabase é um upgrade, não um
-  pré-requisito.
+- **Supabase como back-end único, app online:** o back-end faz parte do
+  app — sem ele configurado, o app mostra "configuração pendente" em
+  vez de fingir que funciona offline. Não há seed nem mapeamento de
+  comércios: o app nasce vazio e cresce com o cadastro aberto.
 - **Sem mapa embutido:** link para o Google Maps (economiza dados);
   o mapa pesado mataria o app em 4G.
 - **Sem CNPJ obrigatório:** 89,6% dos autônomos da cidade não têm CNPJ.
 - **Dinheiro em centavos inteiros:** nunca float para R$.
-- **Hash routing (`#/`):** sobrevive ao offline e ao GitHub Pages
-  (sem reescrita de servidor).
-- **Nunito empacotada (@fontsource):** sem CDN de fonte (offline).
+- **Hash routing (`#/`):** funciona no GitHub Pages (sem reescrita de
+  servidor).
+- **Nunito empacotada (@fontsource):** sem CDN de fonte.
 - **Ícones SVG inline:** sem fonte de ícones, sem emoji.
+- **Mercado Pago por comerciante:** cada comércio usa a própria conta do
+  MP (chave pública + taxa configuráveis; access token e segredo do
+  webhook no Vault, só o admin configura). A taxa é sempre explícita no
+  checkout e é descontada do que o comércio recebe — o cliente paga o
+  mesmo total.
 
 ## Próximos passos / Roadmap
 
-- [ ] **Validação em campo** (Centro + Covancas) — obrigatória antes
-      de lançar (ver README).
-- [ ] Ativar o Supabase (projeto free) e migrar o seed; criar o admin.
+- [ ] Ligar o back-end (projeto Supabase free) e publicar o PWA.
+- [ ] Convidar os primeiros comerciantes a se cadastrarem e aprovar os
+      cadastros no admin.
 - [ ] Decidir a monetização com o Manoel (tipo + valor) e ligar a cobrança.
 - [ ] Upload de foto do produto (Storage `fotos` — bucket já existe).
 - [ ] Pedido via WhatsApp como fallback (enviar o resumo do pedido no
       wa.me do comércio) para comerciantes sem o painel aberto.
 - [ ] Notificação ao comerciante quando chega pedido (em v1, o painel
       mostra; push exige serviço — avaliar OneSignal free tier).
-- [ ] Entrega: taxa de entrega configurável por comércio (hoje é
-      combinada na observação).
 - [ ] Avaliações de comércios (com moderação).
 - [ ] Relatórios para o admin (pedidos por comércio, comissões a receber).
-- [ ] Testes E2E do fluxo de pedido (Playwright) + teste de carga do
-      seed no Supabase free.
+- [ ] Testes E2E do fluxo de pedido (Playwright) + teste de carga no
+      Supabase free.
 - [ ] OTP por WhatsApp quando houver orçamento (Twilio) — hoje é email.

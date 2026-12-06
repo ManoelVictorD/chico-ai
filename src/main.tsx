@@ -4,7 +4,7 @@ import '@fontsource-variable/nunito';
 import './index.css';
 import App from './App';
 
-// Registra o service worker do PWA (cache offline + instalação).
+// Registra o service worker do PWA (cache do app shell + instalação).
 // registerType: 'autoUpdate' — atualizações do app chegam sozinhas.
 import { registerSW } from 'virtual:pwa-register';
 

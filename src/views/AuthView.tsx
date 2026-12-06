@@ -1,10 +1,13 @@
-// Conta — entrar / criar conta / sair (só existe no modo Supabase).
-// A conta NÃO é obrigatória para usar o app: morador usa tudo sem conta.
-// Ela serve para o comerciante gerenciar o negócio e para favoritos em
-// mais de um aparelho. Senha forte (mín. 8 caracteres, letra + número).
+// Conta — entrar / criar conta / sair / editar perfil.
+// A conta é OBRIGATÓRIA para pedir, favoritar e gerenciar um comércio
+// (como no iFood: navegar no diretório é livre, mas pedir e vender
+// exigem conta). Cadastro estilo iFood: nome, e-mail, telefone e
+// endereço de entrega; senha forte (mín. 8 caracteres, letra + número).
+// Recuperação de senha por e-mail (link do Supabase).
 
 import { useState } from 'react';
-import { getCurrentUser, resetPassword, signIn, signUp, signOut, type AuthUser } from '../api/auth';
+import { getCurrentUser, resetPassword, signIn, signUp, signOut, updateProfile, type AuthUser } from '../api/auth';
+import { profileSchema } from '../api/validation';
 import { SectionTitle } from '../components/ui';
 
 export function AuthView({
@@ -18,6 +21,10 @@ export function AuthView({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [nome, setNome] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [endereco, setEndereco] = useState('');
+  const [enderecoComplemento, setEnderecoComplemento] = useState('');
+  const [enderecoReferencia, setEnderecoReferencia] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +45,15 @@ export function AuthView({
           setError('Informe seu nome.');
           return;
         }
-        const u = await signUp(email, password, nome.trim());
+        const u = await signUp({
+          email,
+          password,
+          nome: nome.trim(),
+          telefone: telefone.trim() || null,
+          endereco: endereco.trim() || null,
+          endereco_complemento: enderecoComplemento.trim() || null,
+          endereco_referencia: enderecoReferencia.trim() || null,
+        });
         onUserChange(u);
         setInfo('Conta criada! Confirme seu e-mail (olhe a caixa de entrada) para entrar.');
         return;
@@ -64,30 +79,12 @@ export function AuthView({
 
   if (user) {
     return (
-      <>
-        <SectionTitle title="Minha conta" sub="Você está conectado" />
-        <div className="card" style={{ marginTop: 12 }}>
-          <p style={{ margin: 0 }}>
-            <strong>{user.email ?? 'Sem e-mail'}</strong>
-            <br />
-            <span className="meta">
-              Papel: {user.role === 'admin' ? 'Administrador' : user.role === 'comerciante' ? 'Comerciante' : 'Morador'}
-            </span>
-          </p>
-          <div className="btn-row" style={{ marginTop: 12 }}>
-            <button type="button" className="btn btn-outline" onClick={() => void handleRefresh()}>
-              Atualizar dados
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => void handleSignOut()}>
-              Sair da conta
-            </button>
-          </div>
-        </div>
-        <p className="meta" style={{ marginTop: 12 }}>
-          Seus dados: só e-mail e nome, para a conta. Nada é vendido ou compartilhado.
-          Você pode pedir a exclusão da conta a qualquer momento falando com o admin.
-        </p>
-      </>
+      <ProfileEditor
+        user={user}
+        onSaved={onUserChange}
+        onSignOut={() => void handleSignOut()}
+        onRefresh={() => void handleRefresh()}
+      />
     );
   }
 
@@ -95,7 +92,11 @@ export function AuthView({
     <>
       <SectionTitle
         title={mode === 'signup' ? 'Criar conta' : mode === 'reset' ? 'Recuperar senha' : 'Entrar'}
-        sub="A conta é opcional — o app funciona sem ela. Ela serve para o comerciante e para favoritos em mais de um aparelho."
+        sub={
+          mode === 'signup'
+            ? 'Para pedir, favoritar e cadastrar seu comércio. É grátis — e seu endereço já fica salvo para a entrega.'
+            : 'Entre para pedir, favoritar e gerenciar seu comércio.'
+        }
       />
       <form className="form" onSubmit={handleSubmit} noValidate style={{ marginTop: 12 }}>
         {error ? <p className="form-error">{error}</p> : null}
@@ -105,6 +106,20 @@ export function AuthView({
           <>
             <label htmlFor="a-nome">Seu nome *</label>
             <input id="a-nome" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Maria" autoComplete="name" maxLength={80} />
+            <label htmlFor="a-telefone">
+              Telefone (WhatsApp)
+              <span className="hint">Para o comércio confirmar seu pedido.</span>
+            </label>
+            <input id="a-telefone" value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder="(38) 99875-0466" autoComplete="tel" inputMode="tel" maxLength={20} />
+            <label htmlFor="a-endereco">
+              Endereço de entrega
+              <span className="hint">Rua e número — já fica salvo para seus pedidos.</span>
+            </label>
+            <input id="a-endereco" value={endereco} onChange={(e) => setEndereco(e.target.value)} placeholder="Ex.: Rua São José, 123" autoComplete="street-address" maxLength={120} />
+            <label htmlFor="a-complemento">Complemento</label>
+            <input id="a-complemento" value={enderecoComplemento} onChange={(e) => setEnderecoComplemento(e.target.value)} placeholder="Apto, casa, bloco…" maxLength={60} />
+            <label htmlFor="a-referencia">Ponto de referência</label>
+            <input id="a-referencia" value={enderecoReferencia} onChange={(e) => setEnderecoReferencia(e.target.value)} placeholder="Ex.: Perto da praça" maxLength={120} />
           </>
         ) : null}
 
@@ -165,8 +180,99 @@ export function AuthView({
       </div>
 
       <p className="meta" style={{ marginTop: 12 }}>
-        Sem conta você continua usando tudo: diretório, ofertas, pedidos por WhatsApp
-        e favoritos neste aparelho.
+        Sem conta você pode navegar pelo diretório e ver ofertas. Para pedir,
+        favoritar e cadastrar seu comércio, crie sua conta — é grátis.
+      </p>
+    </>
+  );
+}
+
+/** Edição do perfil do usuário logado (nome, telefone, endereço). */
+function ProfileEditor({
+  user,
+  onSaved,
+  onSignOut,
+  onRefresh,
+}: {
+  user: AuthUser;
+  onSaved: (user: AuthUser) => void;
+  onSignOut: () => void;
+  onRefresh: () => void;
+}) {
+  const [nome, setNome] = useState(user.nome ?? '');
+  const [telefone, setTelefone] = useState(user.telefone ?? '');
+  const [endereco, setEndereco] = useState(user.endereco ?? '');
+  const [enderecoComplemento, setEnderecoComplemento] = useState(user.endereco_complemento ?? '');
+  const [enderecoReferencia, setEnderecoReferencia] = useState(user.endereco_referencia ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    const parsed = profileSchema.safeParse({ nome, telefone, endereco, endereco_complemento: enderecoComplemento, endereco_referencia: enderecoReferencia });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Confira os dados do perfil.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const u = await updateProfile(parsed.data);
+      onSaved(u);
+      setInfo('Perfil atualizado.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível salvar o perfil.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <SectionTitle title="Minha conta" sub="Você está conectado" />
+      <div className="card" style={{ marginTop: 12 }}>
+        <p style={{ margin: 0 }}>
+          <strong>{user.email ?? 'Sem e-mail'}</strong>
+          <br />
+          <span className="meta">
+            Papel: {user.role === 'admin' ? 'Administrador' : user.role === 'comerciante' ? 'Comerciante' : 'Morador'}
+          </span>
+        </p>
+        <div className="btn-row" style={{ marginTop: 12 }}>
+          <button type="button" className="btn btn-outline" onClick={onRefresh}>
+            Atualizar dados
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onSignOut}>
+            Sair da conta
+          </button>
+        </div>
+      </div>
+
+      <form className="form" onSubmit={handleSave} noValidate style={{ marginTop: 16 }}>
+        <SectionTitle title="Seus dados" sub="Nome, telefone e endereço de entrega — usados nos seus pedidos." />
+        {error ? <p className="form-error">{error}</p> : null}
+        {info ? <p className="form-ok">{info}</p> : null}
+        <label htmlFor="p-nome">Seu nome *</label>
+        <input id="p-nome" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Maria" autoComplete="name" maxLength={80} />
+        <label htmlFor="p-telefone">Telefone (WhatsApp)</label>
+        <input id="p-telefone" value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder="(38) 99875-0466" autoComplete="tel" inputMode="tel" maxLength={20} />
+        <label htmlFor="p-endereco">Endereço de entrega</label>
+        <input id="p-endereco" value={endereco} onChange={(e) => setEndereco(e.target.value)} placeholder="Ex.: Rua São José, 123" autoComplete="street-address" maxLength={120} />
+        <label htmlFor="p-complemento">Complemento</label>
+        <input id="p-complemento" value={enderecoComplemento} onChange={(e) => setEnderecoComplemento(e.target.value)} placeholder="Apto, casa, bloco…" maxLength={60} />
+        <label htmlFor="p-referencia">Ponto de referência</label>
+        <input id="p-referencia" value={enderecoReferencia} onChange={(e) => setEnderecoReferencia(e.target.value)} placeholder="Ex.: Perto da praça" maxLength={120} />
+        <button type="submit" className="btn btn-primary" style={{ marginTop: 20 }} disabled={busy}>
+          {busy ? 'Salvando…' : 'Salvar meus dados'}
+        </button>
+      </form>
+
+      <p className="meta" style={{ marginTop: 12 }}>
+        Seus dados: só nome, telefone e endereço, para a conta e a entrega. Nada é
+        vendido ou compartilhado. Você pode pedir a exclusão da conta a qualquer
+        momento falando com o admin.
       </p>
     </>
   );

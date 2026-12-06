@@ -1,13 +1,13 @@
-// Repositório — o contrato de dados do Chico Aí. Duas implementações:
-// - LocalRepository (Dexie/IndexedDB): funciona offline, sem conta, sem
-//   servidor. É o modo inicial do app (PWA nasce funcionando).
-// - SupabaseRepository (Postgres + RLS): o backend de produção (free tier).
-//   Ativo quando VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY estão definidos.
+// Repositório — o contrato de dados do Chico Aí. UMA implementação:
+// SupabaseRepository (Postgres + RLS), o back-end de produção (free tier).
+// O app é online e EXIGE o Supabase: sem VITE_SUPABASE_URL +
+// VITE_SUPABASE_ANON_KEY, o app mostra a tela de "configuração pendente"
+// e não chama o repositório.
 //
 // As telas chamam SEMPRE esta interface (via src/api/directory.ts) — nunca
-// o Dexie ou o Supabase direto. Trocar o modo não muda nenhuma tela.
-// Regra de segurança: o total do pedido é SEMPRE calculado no repositório
-// (a partir dos preços do banco), nunca aceito do cliente.
+// o Supabase direto.
+// Regra de segurança: o total do pedido é SEMPRE calculado no servidor
+// (função place_order), nunca aceito do cliente.
 
 import type {
   Business,
@@ -30,6 +30,9 @@ export interface PlaceOrderInput {
   nomeCliente: string | null;
   entrega: string | null;
   observacao: string | null;
+  /** Retirada no local (true) ou entrega (false, padrão). A taxa de
+   *  entrega é lida do comércio no SERVIDOR — nunca aceita do cliente. */
+  retirada?: boolean;
 }
 
 export interface PlaceOrderResult {
@@ -57,10 +60,7 @@ export interface RepoStats {
   porCategoria: { categoria_id: string; total: number }[];
 }
 export interface DirectoryRepository {
-  readonly mode: 'local' | 'supabase';
-
-  /** Garante o seed inicial (só faz algo no modo local; no Supabase o seed é SQL). */
-  ensureSeeded(): Promise<void>;
+  readonly mode: 'supabase';
 
   // Diretório (morador)
   listActiveBusinesses(): Promise<Business[]>;
@@ -96,7 +96,7 @@ export interface DirectoryRepository {
 
   // Comerciante
   submitMerchantRegistration(input: MerchantRegistrationInput): Promise<MerchantRegistration>;
-  /** Comércios do usuário logado (dono). Local: os cadastrados neste aparelho. */
+  /** Comércios do usuário logado (dono). Exige login. */
   listMyBusinesses(): Promise<Business[]>;
 
   // Admin
@@ -122,6 +122,16 @@ export interface DirectoryRepository {
         | 'horario'
         | 'pix_chave'
         | 'pix_tipo'
+        | 'foto_url'
+        | 'cnpj'
+        | 'aceita_entrega'
+        | 'aceita_retirada'
+        | 'taxa_entrega_centavos'
+        | 'pedido_minimo_centavos'
+        | 'tempo_preparo_min'
+        | 'mp_public_key'
+        | 'mp_taxa_percentual'
+        | 'mp_ativo'
       >
     >,
   ): Promise<void>;

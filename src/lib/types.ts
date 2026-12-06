@@ -1,4 +1,5 @@
-// Tipos do Chico Aí — espelham a especificação (seção 5) e o seed.
+// Tipos do Chico Aí — espelham o esquema do Supabase
+// (supabase/migrations/001_init.sql + 002_perfil_mercadopago.sql).
 // Código e nomes técnicos em inglês; tudo que o usuário vê é pt-BR.
 
 export type DayOfWeek = 'dom' | 'seg' | 'ter' | 'qua' | 'qui' | 'sex' | 'sab';
@@ -39,7 +40,7 @@ export interface Category {
   ordem: number;
 }
 
-export interface BusinessSeed {
+export interface BusinessBase {
   id: string;
   nome: string;
   categoria_id: string;
@@ -61,14 +62,43 @@ export interface BusinessSeed {
   /** Tipo da chave Pix: cpf | cnpj | telefone | email | aleatoria */
   pix_tipo: PixKeyType | null;
   horario: WeekHours | null;
-  /** Texto original do levantamento (para conferência). */
+  /** Texto original do horário informado no cadastro (para conferência). */
   horario_original: string | null;
   foto_url: string | null;
   verificado: boolean;
   status: BusinessStatus;
   fonte: string | null;
-  /** Nota do levantamento (ex.: divergência a confirmar em campo). */
+  /** Nota do cadastro (ex.: observação do comerciante ou do admin). */
   observacao: string | null;
+  /** CNPJ (opcional — o cadastro NÃO exige CNPJ). */
+  cnpj: string | null;
+  /** O comércio entrega? (iFood: entrega e/ou retirada). */
+  aceita_entrega: boolean;
+  /** O comércio aceita retirada no local? */
+  aceita_retirada: boolean;
+  /** Taxa de entrega em centavos (0 = grátis / a combinar). */
+  taxa_entrega_centavos: number;
+  /** Pedido mínimo em centavos (0 = sem mínimo). */
+  pedido_minimo_centavos: number;
+  /** Tempo médio de preparo em minutos (null = não informado). */
+  tempo_preparo_min: number | null;
+  /** Chave pública do Mercado Pago do comerciante (para cartão online).
+   *  É pública por desenho — o segredo (access token) fica no Vault do
+   *  Supabase e NUNCA vem para o cliente. */
+  mp_public_key: string | null;
+  /** Taxa do Mercado Pago em % (ex.: 4,98) — definida pelo comerciante a
+   *  partir da conta dele ("Seu negócio > Custos" no Mercado Pago).
+   *  A taxa é cobrada do comércio, não do cliente; o cliente paga o
+   *  mesmo total. Null = taxa não configurada (cartão online indisponível). */
+  mp_taxa_percentual: number | null;
+  /** Cartão online (Mercado Pago) ativo para este comércio? Só vale com
+   *  public key + taxa + access token configurados (ver mp_token_configurado). */
+  mp_ativo: boolean;
+  /** O access token do Mercado Pago está configurado no Vault (admin)? */
+  mp_access_token_configurado: boolean;
+  /** O segredo do webhook do Mercado Pago está configurado no Vault (admin)?
+   *  Sem ele, o pagamento por cartão não é confirmado automaticamente. */
+  mp_webhook_secret_configurado: boolean;
   /** Plano de monetização do comerciante (configurável — ver lib/config.ts). */
   plano_status: PlanStatus;
   /** ISO date — até quando o plano está pago (assinatura mensal). */
@@ -94,12 +124,13 @@ export interface Product {
   atualizado_em: string;
 }
 
-export type PaymentMethod = 'pix' | 'dinheiro_entrega' | 'cartao_entrega';
+export type PaymentMethod = 'pix' | 'dinheiro_entrega' | 'cartao_entrega' | 'cartao_online';
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   pix: 'Pix (na hora)',
   dinheiro_entrega: 'Dinheiro na entrega',
   cartao_entrega: 'Cartão na entrega',
+  cartao_online: 'Cartão online (Mercado Pago)',
 };
 
 export interface OrderItem {
@@ -127,7 +158,7 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
 export interface Order {
   id: string;
   business_id: string;
-  /** Dono do pedido (auth.uid() no Supabase; null no modo local / convidado). */
+  /** Dono do pedido (auth.uid() no Supabase). Pedido exige login. */
   customer_id: string | null;
   itens: OrderItem[];
   /** Total em centavos (soma dos itens). */
@@ -143,6 +174,14 @@ export interface Order {
   observacao: string | null;
   /** Código Pix copia-e-cola gerado (só quando pagamento=pix). */
   pix_copia_cola: string | null;
+  /** Mercado Pago: id da preferência de checkout (só cartao_online). */
+  mp_preference_id: string | null;
+  /** Mercado Pago: link do checkout (init_point) — reabrir o pagamento. */
+  mp_init_point: string | null;
+  /** Mercado Pago: id do pagamento (só cartao_online, após o retorno). */
+  mp_payment_id: string | null;
+  /** Mercado Pago: status do pagamento (approved/pending/rejected…). */
+  mp_status: string | null;
   status: OrderStatus;
   criado_em: string;
   atualizado_em: string;
@@ -157,7 +196,7 @@ export interface CartItem {
   quantidade: number;
 }
 
-export interface Business extends BusinessSeed {
+export interface Business extends BusinessBase {
   /** Contadores locais (só no aparelho; sem dado pessoal — LGPD). */
   visualizacoes: number;
   cliques_whatsapp: number;
@@ -195,8 +234,10 @@ export interface Favorite {
 
 export type RegistrationStatus = 'pendente' | 'aprovado' | 'rejeitado';
 
-/** Cadastro de comerciante (C1): sem CNPJ obrigatório. Vira um Business
- *  com status 'pendente' até o admin aprovar (A1). */
+/** Cadastro de comerciante (iFood — cadastro de parceiro): sem CNPJ
+ *  obrigatório. Vira um Business com status 'pendente' até o admin
+ *  aprovar. O cadastro EXIGE conta (login): o comércio fica vinculado
+ *  ao usuário que cadastrou. */
 export interface MerchantRegistration {
   id: string;
   /** Comércio criado por este cadastro (status 'pendente' até aprovar). */
@@ -216,6 +257,22 @@ export interface MerchantRegistration {
   pix_tipo: PixKeyType | null;
   horario_texto: string | null;
   nome_contato: string | null;
+  /** CNPJ (opcional — o cadastro NÃO exige CNPJ). */
+  cnpj: string | null;
+  /** Entrega (iFood): o comércio entrega? */
+  aceita_entrega: boolean;
+  /** Retirada no local? */
+  aceita_retirada: boolean;
+  /** Taxa de entrega em centavos (0 = grátis / a combinar). */
+  taxa_entrega_centavos: number;
+  /** Pedido mínimo em centavos (0 = sem mínimo). */
+  pedido_minimo_centavos: number;
+  /** Tempo médio de preparo em minutos (null = não informado). */
+  tempo_preparo_min: number | null;
+  /** Chave pública do Mercado Pago (opcional — para cartão online). */
+  mp_public_key: string | null;
+  /** Taxa do Mercado Pago em % (obrigatória se informar a public key). */
+  mp_taxa_percentual: number | null;
   status: RegistrationStatus;
   motivo_rejeicao: string | null;
   criado_em: string;

@@ -1,14 +1,21 @@
 // Carrinho + checkout — o fluxo de pedido de ponta a ponta.
 // 1) Revê os itens (preço exibido é o do catálogo; o total final é
-//    recalculado pelo repositório a partir dos preços do banco).
-// 2) Escolhe pagamento: Pix (código copia-e-cola gerado na confirmação) ou
-//    na entrega (dinheiro/cartão).
-// 3) Confirma → placeOrder → tela de confirmação com o código Pix (se Pix).
-// Sem conta, sem cadastro: só nome + onde entregar/retirar.
+//    recalculado no SERVIDOR a partir dos preços do banco + taxa de
+//    entrega do comércio, quando houver entrega).
+// 2) Escolhe entrega ou retirada (quando o comércio oferece os dois) e
+//    pagamento: Pix (código copia-e-cola gerado na confirmação), cartão
+//    online via Mercado Pago (redireciona para o checkout do MP) ou na
+//    entrega (dinheiro/cartão).
+// 3) Confirma → placeOrder → tela de confirmação (Pix) ou redirecionamento
+//    ao Mercado Pago (cartão online).
+// O pedido EXIGE conta (login): nome e endereço vêm do perfil do usuário
+// (pré-preenchidos, editáveis no checkout).
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { repo } from '../api/directory';
+import type { AuthUser } from '../api/auth';
 import { cartSubtotalCentavos, type CartState } from '../lib/cart';
+import { createMercadoPagoCheckout, mpCheckoutDisponivel, mpFeeCentavos } from '../lib/mercadopago';
 import { formatCents } from '../lib/money';
 import { PAYMENT_METHOD_LABELS, type Business, type Order, type PaymentMethod } from '../lib/types';
 import { IconMinus, IconPlus } from '../components/icons';
@@ -17,6 +24,8 @@ import { EmptyState, SectionTitle } from '../components/ui';
 export function CartView({
   cart,
   business,
+  user,
+  onGoToAccount,
   onSetQty,
   onClearCart,
   onOpenBusiness,
@@ -24,19 +33,46 @@ export function CartView({
 }: {
   cart: CartState;
   business: Business | null;
+  user: AuthUser | null;
+  onGoToAccount: () => void;
   onSetQty: (productId: string, qty: number) => void;
   onClearCart: () => void;
   onOpenBusiness: (businessId: string) => void;
-  onOrderPlaced: (order: Order, pixCopiaCola: string | null) => void;
+  onOrderPlaced: (order: Order, pixCopiaCola: string | null, mpError?: string | null) => void;
 }) {
-  const [nome, setNome] = useState('');
-  const [entrega, setEntrega] = useState('');
+  const [nome, setNome] = useState(user?.nome ?? '');
+  const [entrega, setEntrega] = useState(user?.endereco ?? '');
   const [observacao, setObservacao] = useState('');
+  const [retirada, setRetirada] = useState(false);
   const [pagamento, setPagamento] = useState<PaymentMethod>('pix');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Pré-preenche nome e endereço do perfil (o usuário pode editar aqui).
+  useEffect(() => {
+    if (user?.nome) setNome((v) => v || user.nome!);
+    if (user?.endereco) setEntrega((v) => v || user.endereco!);
+  }, [user]);
+
   const subtotal = cartSubtotalCentavos(cart);
+  const aceitaEntrega = business?.aceita_entrega ?? true;
+  const aceitaRetirada = business?.aceita_retirada ?? true;
+  const taxaEntrega = business && aceitaEntrega && !retirada ? business.taxa_entrega_centavos : 0;
+  const totalEstimado = subtotal + taxaEntrega;
+  const pedidoMinimo = business?.pedido_minimo_centavos ?? 0;
+
+  // Meios de pagamento disponíveis para ESTE comércio:
+  // - Pix só se o comércio cadastrou a chave;
+  // - cartão online só se o comércio configurou o Mercado Pago (chave
+  //   pública + taxa + access token no Vault + ativo);
+  // - na entrega sempre (dinheiro/cartão).
+  const metodosDisponiveis: PaymentMethod[] = [];
+  if (business?.pix_chave) metodosDisponiveis.push('pix');
+  metodosDisponiveis.push('dinheiro_entrega', 'cartao_entrega');
+  if (business && mpCheckoutDisponivel(business)) metodosDisponiveis.push('cartao_online');
+  const metodoValido = metodosDisponiveis.includes(pagamento) ? pagamento : metodosDisponiveis[0];
+  const mpTaxa = business?.mp_taxa_percentual ?? null;
+  const mpFee = mpTaxa !== null ? mpFeeCentavos(totalEstimado, mpTaxa) : 0;
 
   if (cart.items.length === 0 || !business) {
     return (
@@ -55,24 +91,53 @@ export function CartView({
   async function handleConfirm(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!business) {
+    const b = business;
+    if (!b) {
       setError('Comércio não encontrado. Volte ao início e tente de novo.');
       return;
     }
-    if (pagamento === 'pix' && !business.pix_chave) {
+    if (!user) {
+      setError('Entre com sua conta para fazer o pedido.');
+      return;
+    }
+    if (pedidoMinimo > 0 && subtotal < pedidoMinimo) {
+      setError(`O pedido mínimo deste comércio é ${formatCents(pedidoMinimo)}. Adicione mais itens.`);
+      return;
+    }
+    if (metodoValido === 'pix' && !b.pix_chave) {
       setError('Este comércio ainda não cadastrou a chave Pix. Escolha pagamento na entrega ou chame no WhatsApp.');
+      return;
+    }
+    if (!retirada && aceitaEntrega && !entrega.trim()) {
+      setError('Informe o endereço de entrega (ou escolha retirada no local).');
       return;
     }
     setSending(true);
     try {
       const { order, pixCopiaCola } = await repo().placeOrder({
-        businessId: business.id,
+        businessId: b.id,
         items: cart.items,
-        pagamento,
-        nomeCliente: nome.trim() || null,
-        entrega: entrega.trim() || null,
+        pagamento: metodoValido,
+        nomeCliente: nome.trim() || user.nome || null,
+        entrega: retirada ? 'Retirada no local' : entrega.trim() || null,
         observacao: observacao.trim() || null,
+        retirada,
       });
+      if (metodoValido === 'cartao_online') {
+        // Cartão online: o pedido existe; agora abre o checkout do
+        // Mercado Pago (o pagamento acontece lá, não no app).
+        try {
+          const { init_point } = await createMercadoPagoCheckout(order);
+          window.location.href = init_point;
+          return;
+        } catch (mpErr) {
+          // O pedido foi criado, mas o checkout não abriu: mostra a
+          // confirmação com o aviso (o cliente paga por Pix ou na entrega,
+          // combinando com o comércio) — sem criar pedido duplicado.
+          onOrderPlaced(order, null, mpErr instanceof Error ? mpErr.message : 'Não foi possível abrir o pagamento com cartão.');
+          return;
+        }
+      }
       onOrderPlaced(order, pixCopiaCola);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível enviar o pedido. Tente de novo.');
@@ -118,81 +183,144 @@ export function CartView({
           </div>
         ))}
         <div className="cart-total">
-          <span>Total</span>
+          <span>Subtotal</span>
           <strong>{formatCents(subtotal)}</strong>
         </div>
+        {taxaEntrega > 0 ? (
+          <div className="cart-total" style={{ borderTop: 'none', paddingTop: 0 }}>
+            <span>Taxa de entrega</span>
+            <strong>{formatCents(taxaEntrega)}</strong>
+          </div>
+        ) : null}
+        <div className="cart-total">
+          <span>Total</span>
+          <strong>{formatCents(totalEstimado)}</strong>
+        </div>
         <p className="meta" style={{ margin: '8px 0 0' }}>
-          O total final é confirmado pelo comércio com os preços atuais do catálogo.
+          O total final é confirmado no servidor com os preços atuais do catálogo
+          {taxaEntrega > 0 ? ' e a taxa de entrega do comércio' : ''}.
+          {pedidoMinimo > 0 ? ` Pedido mínimo: ${formatCents(pedidoMinimo)}.` : ''}
+          {business.tempo_preparo_min ? ` Preparo médio: ${business.tempo_preparo_min} min.` : ''}
         </p>
         <button type="button" className="btn btn-ghost btn-block" style={{ marginTop: 12 }} onClick={onClearCart}>
           Limpar carrinho
         </button>
       </div>
 
-      <form className="form" onSubmit={handleConfirm} noValidate>
-        {error ? <p className="form-error">{error}</p> : null}
-
-        <label htmlFor="c-nome">Seu nome</label>
-        <input
-          id="c-nome"
-          value={nome}
-          onChange={(e) => setNome(e.target.value)}
-          placeholder="Ex.: Maria"
-          autoComplete="name"
-          maxLength={80}
-        />
-
-        <label htmlFor="c-entrega">
-          Entrega ou retirada
-          <span className="hint">Ex.: “Entregar na R. das Flores, 12” ou “Vou buscar”.</span>
-        </label>
-        <input
-          id="c-entrega"
-          value={entrega}
-          onChange={(e) => setEntrega(e.target.value)}
-          placeholder="Ex.: Entregar na Av. Odilon Loures, 100"
-          maxLength={120}
-        />
-
-        <label htmlFor="c-obs">Observação (opcional)</label>
-        <textarea id="c-obs" value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={200} />
-
-        <fieldset className="pay-fieldset">
-          <legend>Como vai pagar?</legend>
-          {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((m) => (
-            <label key={m} className="pay-option">
-              <input
-                type="radio"
-                name="pagamento"
-                value={m}
-                checked={pagamento === m}
-                onChange={() => setPagamento(m)}
-              />
-              <span>
-                <strong>{PAYMENT_METHOD_LABELS[m]}</strong>
-                {m === 'pix' ? (
-                  <span className="hint"> — código copia-e-cola gerado na confirmação</span>
-                ) : null}
-                {m !== 'pix' ? <span className="hint"> — sem taxa, pago ao receber</span> : null}
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {pagamento === 'pix' && !business.pix_chave ? (
-          <p className="form-error" style={{ marginTop: 10 }}>
-            Este comércio ainda não cadastrou a chave Pix — escolha “Dinheiro na entrega”
-            ou “Cartão na entrega”.
+      {!user ? (
+        <div className="card" style={{ marginTop: 12 }}>
+          <h3 className="section-title" style={{ marginBottom: 8 }}>Entre para pedir</h3>
+          <p className="meta" style={{ margin: 0 }}>
+            O pedido precisa de uma conta: é ela que identifica você para o
+            comércio e guarda seus pedidos. Criar a conta é grátis e leva menos
+            de um minuto — seu carrinho fica salvo aqui.
           </p>
-        ) : null}
+          <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 12 }} onClick={onGoToAccount}>
+            Entrar ou criar minha conta
+          </button>
+        </div>
+      ) : (
+        <form className="form" onSubmit={handleConfirm} noValidate>
+          {error ? <p className="form-error">{error}</p> : null}
 
-        <button type="submit" className="btn btn-primary" style={{ marginTop: 20 }} disabled={sending}>
-          {sending ? 'Enviando pedido…' : `Confirmar pedido — ${formatCents(subtotal)}`}
-        </button>
-        <p className="meta" style={{ marginTop: 10 }}>
-          Ao confirmar, o pedido chega para o comércio. Pagamento por Pix usa a chave
-          Pix do próprio comércio — o dinheiro vai direto para ele.
-        </p>
-      </form>
+          <label htmlFor="c-nome">Seu nome</label>
+          <input
+            id="c-nome"
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            placeholder="Ex.: Maria"
+            autoComplete="name"
+            maxLength={80}
+          />
+
+          {aceitaEntrega && aceitaRetirada ? (
+            <fieldset className="pay-fieldset">
+              <legend>Como vai receber?</legend>
+              <label className="pay-option">
+                <input type="radio" name="recebimento" checked={!retirada} onChange={() => setRetirada(false)} />
+                <span>
+                  <strong>Entrega</strong>
+                  {taxaEntrega > 0 ? <span className="hint"> — taxa de {formatCents(taxaEntrega)}</span> : <span className="hint"> — sem taxa de entrega</span>}
+                </span>
+              </label>
+              <label className="pay-option">
+                <input type="radio" name="recebimento" checked={retirada} onChange={() => setRetirada(true)} />
+                <span>
+                  <strong>Retirada no local</strong>
+                  <span className="hint"> — sem taxa de entrega</span>
+                </span>
+              </label>
+            </fieldset>
+          ) : null}
+
+          {!retirada ? (
+            <>
+              <label htmlFor="c-entrega">
+                Endereço de entrega
+                <span className="hint">Já veio do seu perfil — confira antes de confirmar.</span>
+              </label>
+              <input
+                id="c-entrega"
+                value={entrega}
+                onChange={(e) => setEntrega(e.target.value)}
+                placeholder="Ex.: Entregar na Av. Odilon Loures, 100"
+                maxLength={120}
+              />
+            </>
+          ) : null}
+
+          <label htmlFor="c-obs">Observação (opcional)</label>
+          <textarea id="c-obs" value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={200} />
+
+          <fieldset className="pay-fieldset">
+            <legend>Como vai pagar?</legend>
+            {metodosDisponiveis.map((m) => (
+              <label key={m} className="pay-option">
+                <input
+                  type="radio"
+                  name="pagamento"
+                  value={m}
+                  checked={metodoValido === m}
+                  onChange={() => setPagamento(m)}
+                />
+                <span>
+                  <strong>{PAYMENT_METHOD_LABELS[m]}</strong>
+                  {m === 'pix' ? (
+                    <span className="hint"> — código copia-e-cola gerado na confirmação</span>
+                  ) : null}
+                  {m === 'dinheiro_entrega' || m === 'cartao_entrega' ? <span className="hint"> — sem taxa, pago ao receber</span> : null}
+                  {m === 'cartao_online' && mpTaxa !== null ? (
+                    <span className="hint">
+                      {' '}— taxa do Mercado Pago: {mpTaxa.toLocaleString('pt-BR')}% ({formatCents(mpFee)}), descontada do que o comércio recebe; você paga o mesmo total.
+                    </span>
+                  ) : null}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {!business.pix_chave ? (
+            <p className="meta" style={{ marginTop: 10 }}>
+              Este comércio ainda não cadastrou a chave Pix — por isso o Pix não
+              aparece. Pague na entrega ou por cartão online, se disponível.
+            </p>
+          ) : null}
+          {business && !mpCheckoutDisponivel(business) ? (
+            <p className="meta" style={{ marginTop: 10 }}>
+              Cartão online indisponível neste comércio no momento — o comércio
+              ainda não configurou o Mercado Pago. Use Pix ou pague na entrega.
+            </p>
+          ) : null}
+
+          <button type="submit" className="btn btn-primary" style={{ marginTop: 20 }} disabled={sending}>
+            {sending ? 'Enviando pedido…' : metodoValido === 'cartao_online' ? `Ir para o pagamento — ${formatCents(totalEstimado)}` : `Confirmar pedido — ${formatCents(totalEstimado)}`}
+          </button>
+          <p className="meta" style={{ marginTop: 10 }}>
+            Ao confirmar, o pedido chega para o comércio. Pagamento por Pix usa a chave
+            Pix do próprio comércio — o dinheiro vai direto para ele. No cartão
+            online, o pagamento acontece na página do Mercado Pago.
+          </p>
+        </form>
+      )}
     </>
   );
 }
@@ -202,12 +330,15 @@ export function OrderConfirmationView({
   order,
   business,
   pixCopiaCola,
+  mpError,
   onBackHome,
   onViewOrders,
 }: {
   order: Order;
   business: Business | null;
   pixCopiaCola: string | null;
+  /** O pedido foi criado, mas o checkout do Mercado Pago não abriu. */
+  mpError?: string | null;
   onBackHome: () => void;
   onViewOrders: () => void;
 }) {
@@ -236,6 +367,20 @@ export function OrderConfirmationView({
           O comércio confirma e prepara. Você acompanha o andamento em “Meus pedidos”.
         </p>
       </div>
+
+      {mpError ? (
+        <div className="card" style={{ marginTop: 12 }}>
+          <h3 className="section-title" style={{ marginBottom: 8 }}>
+            O pagamento com cartão não abriu
+          </h3>
+          <p className="meta" style={{ margin: '0 0 10px' }}>
+            Seu pedido foi criado e o comércio já recebeu — só o pagamento pelo
+            Mercado Pago não abriu ({mpError}). Você pode pagar por Pix (se o
+            comércio tiver chave) ou na entrega: fale com o comércio no WhatsApp
+            informando o número do pedido.
+          </p>
+        </div>
+      ) : null}
 
       {pixCopiaCola ? (
         <div className="card" style={{ marginTop: 12 }}>

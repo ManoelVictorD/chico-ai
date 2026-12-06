@@ -1,5 +1,5 @@
-// Meus pedidos — o morador acompanha o que pediu (neste aparelho, no modo
-// local; na conta, no modo Supabase). Status atualizado pelo comércio.
+// Meus pedidos — o morador acompanha o que pediu (na conta dele).
+// Status atualizado pelo comércio.
 
 import { formatCents } from '../lib/money';
 import { ORDER_STATUS_LABELS, PAYMENT_METHOD_LABELS, type Order } from '../lib/types';

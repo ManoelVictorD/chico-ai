@@ -13,8 +13,9 @@
 -- 6. Segredos só em variáveis de ambiente (VITE_SUPABASE_URL / ANON_KEY).
 --
 -- Como aplicar: crie um projeto gratuito em https://supabase.com, abra o SQL
--- Editor e rode este arquivo. Depois rode supabase/seed.sql. Configure as
--- variáveis VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY (só a anon key!).
+-- Editor e rode este arquivo. Depois rode 002_perfil_mercadopago.sql.
+-- Configure as variáveis VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY
+-- (só a anon key!). Não há seed de comércios — o app nasce vazio.
 
 begin;
 

@@ -41,8 +41,9 @@ export default defineConfig({
       },
       registerType: 'autoUpdate',
       workbox: {
-        // O diretório (seed + dados) é pequeno e tem que abrir sem sinal:
-        // o app shell e os dados ficam em cache na primeira visita.
+        // O app shell fica em cache na primeira visita (abre rápido como
+        // app instalado). Os DADOS não ficam em cache: o app é online e
+        // sempre lê do Supabase — sem modo offline, sem fallback local.
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // Sem navegação offline para rotas desconhecidas: o app é uma SPA
         // com hash routing, então o index.html cobre todas as telas.
@@ -53,6 +54,5 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.{ts,tsx}'],
-    setupFiles: ['tests/setup.ts'],
   },
 });

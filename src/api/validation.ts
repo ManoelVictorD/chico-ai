@@ -1,6 +1,15 @@
 // Validação dos formulários (zod). Sem CNPJ obrigatório — 89,6% dos
 // autônomos de Francisco Dumont não têm CNPJ; exigir CNPJ excluiria a
-// maioria do comércio real da cidade.
+// maioria do comércio real da cidade. O CNPJ é OPCIONAL no cadastro
+// (quem tem, informa; quem não tem, cadastra igual — como no iFood, que
+// aceita CPF para o parceiro pessoa física).
+//
+// Mercado Pago (cartão online): a chave pública do comerciante é pública
+// por desenho; a taxa em % é definida pelo comerciante a partir da conta
+// dele ("Seu negócio > Custos" no Mercado Pago — tabela publicada do
+// Checkout, dez/2026: 4,98% na hora, 4,48% em 14 dias, 2,95% em 30 dias;
+// a taxa que vale é a da conta). Se informar a public key, a taxa é
+// obrigatória — sem taxa explícita, o cartão online fica indisponível.
 
 import { z } from 'zod';
 import { CATEGORIES } from '../lib/types';
@@ -14,6 +23,15 @@ const phoneSchema = z
   .transform((v) => v.replace(/\D/g, ''))
   .refine((d) => d.length === 0 || (d.length >= 10 && d.length <= 13), {
     message: 'Telefone inválido — use DDD + número, ex.: (38) 99875-0466',
+  });
+
+/** CNPJ (opcional): só dígitos, 14 quando informado. */
+const cnpjSchema = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/\D/g, ''))
+  .refine((d) => d.length === 0 || d.length === 14, {
+    message: 'CNPJ inválido — são 14 dígitos.',
   });
 
 export const merchantRegistrationSchema = z
@@ -35,6 +53,24 @@ export const merchantRegistrationSchema = z
       .or(z.literal('')),
     horario_texto: z.string().trim().max(120).optional().or(z.literal('')),
     nome_contato: z.string().trim().max(80).optional().or(z.literal('')),
+    /** CNPJ opcional (quem tem, informa; quem não tem, cadastra igual). */
+    cnpj: cnpjSchema.optional().or(z.literal('')),
+    /** Foto do negócio (URL externa em v1; upload de foto é v2). */
+    foto_url: z.string().trim().max(500).optional().or(z.literal('')),
+    /** Entrega (iFood): o comércio entrega? Padrão: sim. */
+    aceita_entrega: z.boolean().optional().default(true),
+    /** Retirada no local? Padrão: sim. */
+    aceita_retirada: z.boolean().optional().default(true),
+    /** Taxa de entrega em centavos (0 = grátis / a combinar). */
+    taxa_entrega_centavos: z.number().int().min(0).max(100000).optional().default(0),
+    /** Pedido mínimo em centavos (0 = sem mínimo). */
+    pedido_minimo_centavos: z.number().int().min(0).max(1000000).optional().default(0),
+    /** Tempo médio de preparo em minutos (null = não informado). */
+    tempo_preparo_min: z.number().int().min(1).max(1440).optional().nullable(),
+    /** Chave pública do Mercado Pago (opcional — para cartão online). */
+    mp_public_key: z.string().trim().max(120).optional().or(z.literal('')),
+    /** Taxa do Mercado Pago em % — obrigatória se informar a public key. */
+    mp_taxa_percentual: z.number().min(0).max(30).optional().nullable(),
   })
   .refine((d) => d.telefone || d.whatsapp, {
     message: 'Informe ao menos um contato: telefone ou WhatsApp.',
@@ -47,9 +83,28 @@ export const merchantRegistrationSchema = z
   .refine((d) => d.categoria_id !== 'outros' || (d.categoria_sugerida ?? '').trim().length >= 2, {
     message: 'Informe o tipo do seu negócio (ex.: Açougue, Papelaria).',
     path: ['categoria_sugerida'],
+  })
+  .refine((d) => d.aceita_entrega || d.aceita_retirada, {
+    message: 'Escolha ao menos uma forma de receber o pedido: entrega ou retirada.',
+    path: ['aceita_retirada'],
+  })
+  .refine((d) => !d.mp_public_key || d.mp_taxa_percentual !== null && d.mp_taxa_percentual !== undefined, {
+    message: 'Informe a taxa do Mercado Pago (%) — sem taxa explícita, o cartão online fica indisponível. Veja a taxa da sua conta em "Seu negócio > Custos".',
+    path: ['mp_taxa_percentual'],
   });
 
 export type MerchantRegistrationInput = z.infer<typeof merchantRegistrationSchema>;
+
+/** Perfil do usuário (iFood): nome, telefone e endereço de entrega. */
+export const profileSchema = z.object({
+  nome: z.string().trim().min(2, 'Informe seu nome (mín. 2 letras).').max(80),
+  telefone: phoneSchema.optional().or(z.literal('')),
+  endereco: z.string().trim().max(120).optional().or(z.literal('')),
+  endereco_complemento: z.string().trim().max(60).optional().or(z.literal('')),
+  endereco_referencia: z.string().trim().max(120).optional().or(z.literal('')),
+});
+
+export type ProfileInput = z.infer<typeof profileSchema>;
 
 const dateSchema = z
   .string()
@@ -78,6 +133,38 @@ export const productSchema = z.object({
 });
 
 export type ProductInput = z.infer<typeof productSchema>;
+
+/** Configuração de pagamentos/entrega do comerciante (painel). */
+export const merchantSettingsSchema = z
+  .object({
+    pix_chave: z.string().trim().max(120).optional().or(z.literal('')),
+    pix_tipo: z
+      .enum(['cpf', 'cnpj', 'telefone', 'email', 'aleatoria'])
+      .optional()
+      .or(z.literal('')),
+    aceita_entrega: z.boolean(),
+    aceita_retirada: z.boolean(),
+    taxa_entrega_centavos: z.number().int().min(0).max(100000),
+    pedido_minimo_centavos: z.number().int().min(0).max(1000000),
+    tempo_preparo_min: z.number().int().min(1).max(1440).optional().nullable(),
+    mp_public_key: z.string().trim().max(120).optional().or(z.literal('')),
+    mp_taxa_percentual: z.number().min(0).max(30).optional().nullable(),
+    mp_ativo: z.boolean(),
+  })
+  .refine((d) => !d.pix_chave || d.pix_tipo, {
+    message: 'Informe o tipo da chave Pix.',
+    path: ['pix_tipo'],
+  })
+  .refine((d) => d.aceita_entrega || d.aceita_retirada, {
+    message: 'Escolha ao menos uma forma de receber o pedido: entrega ou retirada.',
+    path: ['aceita_retirada'],
+  })
+  .refine((d) => !d.mp_ativo || (d.mp_public_key && d.mp_taxa_percentual !== null && d.mp_taxa_percentual !== undefined), {
+    message: 'Para ativar o cartão online, informe a chave pública e a taxa do Mercado Pago.',
+    path: ['mp_taxa_percentual'],
+  });
+
+export type MerchantSettingsInput = z.infer<typeof merchantSettingsSchema>;
 
 export function formatPhoneE164(digits: string): string {
   // "38998750466" -> "+5538998750466"; já com DDI, só prefixa "+".

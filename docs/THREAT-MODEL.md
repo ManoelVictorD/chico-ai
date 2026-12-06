@@ -9,11 +9,13 @@ pessoas — nenhuma brecha é aceitável.
 
 | Vetor | Mitigação implementada |
 |---|---|
-| Cliente adulterando o total do pedido | Total calculado no servidor (`place_order`) ou no repositório local a partir dos preços do banco; o preço do cliente é ignorado. Teste: `tests/local-repo.test.ts` ("ignora o preço do cliente"). |
-| Cliente criando pedido em comércio de outro / produto indisponível | `place_order` valida business_id, disponibilidade e existência de cada item; rejeita. Teste cobre. |
-| Escalação de privilégio (virar admin / ativar o próprio comércio / mudar o próprio plano) | Trigger `prevent_business_privilege_escalation` + `prevent_role_escalation` no banco; papel definido por trigger no signup (sempre `morador`); só admin muda papel via `admin_set_role`. |
-| Leitura de dados de outros usuários | RLS em **todas** as tabelas: morador lê só comércios ativos, ofertas e produtos de comércios ativos; pedidos só o cliente, o dono do comércio e o admin; favoritos só o próprio usuário. |
-| Vazamento de segredo | Só a anon key no cliente (pública por desenho); `service_role` nunca entra no código nem no `.env` do front; `.env` no `.gitignore`; Gitleaks no CI. |
+| Cliente adulterando o total do pedido | Total calculado no servidor (`place_order`, na migração 002) a partir dos preços do banco + taxa de entrega do comércio; o preço do cliente é ignorado. |
+| Cliente criando pedido em comércio de outro / produto indisponível | `place_order` valida business_id, disponibilidade e existência de cada item; valida o pedido mínimo e a forma de recebimento (entrega/retirada); rejeita. |
+| Escalação de privilégio (virar admin / ativar o próprio comércio / mudar o próprio plano / definir o segredo do Mercado Pago) | Trigger `prevent_business_privilege_escalation` (inclui `mp_access_token_vault_id`) + `prevent_role_escalation` no banco; papel definido por trigger no signup (sempre `morador`); só admin muda papel via `admin_set_role` e só admin vincula os segredos do Vault ao comércio. |
+| Leitura de dados de outros usuários | RLS em **todas** as tabelas: morador lê só comércios ativos, ofertas e produtos de comércios ativos; pedidos só o cliente, o dono do comércio e o admin; favoritos só o próprio usuário; perfil só o próprio usuário ou admin. |
+| Vazamento de segredo (access token / segredo do webhook do Mercado Pago) | Segredos ficam no **Vault do Supabase**; só a Edge Function (service_role) lê `vault.decrypted_secrets`; o cliente recebe só um booleano ("configurado ou não"); o comerciante não pode definir o Vault (trigger); os segredos nunca são logados. |
+| Webhook falso do Mercado Pago (pagamento inventado) | `mp-webhook` valida a assinatura `x-signature` (HMAC-SHA256 com o segredo do webhook do comerciante) antes de qualquer atualização; sem assinatura válida → 401. O pagamento é buscado na API do MP com o access token do dono — o pedido só vira "confirmado" com o pagamento real aprovado. |
+| Cliente criando preferência de checkout em pedido de outro | `create-mp-preference` valida o JWT e exige `customer_id = auth.uid()`; o total cobrado é o total do banco (nunca o do cliente). |
 | XSS (dado de comerciante renderizado no app) | React escapa a saída por padrão; CSP (`default-src 'self'`, sem scripts inline); sem `dangerouslySetInnerHTML` em lugar nenhum. |
 | CSRF | Auth por token no header `Authorization` (sem cookie de auth); `form-action 'self'` no CSP. |
 | Injeção de SQL | Queries parametrizadas / ORM (Supabase JS) no cliente; funções PL/pgSQL com parâmetros; `search_path` fixo nas funções SECURITY DEFINER. |
@@ -37,8 +39,11 @@ pessoas — nenhuma brecha é aceitável.
 - O Pix é gerado como código copia-e-cola **do comerciante** — o app
   nunca toca no dinheiro, não guarda chave Pix de morador, não faz
   transferência. Fraude no pagamento é entre o morador e o banco dele.
-- O app não processa cartão (só "cartão na entrega", na maquininha do
-  comerciante) — sem PCI DSS no escopo.
+- O cartão online é processado **pelo Mercado Pago**, não pelo app: o
+  cliente paga na página do Mercado Pago e o app nunca vê número de
+  cartão, CVV ou senha — sem PCI DSS no escopo do app (o cartão é
+  processado pelo gateway). "Cartão na entrega" continua sendo na
+  maquininha do comerciante.
 - Fotos de produtos: em v1, só URL externa; o bucket `fotos` tem
   políticas RLS (dono/admin escrevem, público lê).
 
@@ -47,6 +52,9 @@ pessoas — nenhuma brecha é aceitável.
 - `npm audit --audit-level=high` no CI (bloqueante).
 - Gitleaks no CI (bloqueante).
 - Trivy (filesystem) no CI.
-- Testes de segurança no `tests/local-repo.test.ts` (total do pedido,
-  produto de outro comércio, produto indisponível).
-- Revisão manual da migração `001_init.sql` a cada mudança de RLS.
+- Testes de segurança em `tests/validation.test.ts` (cadastro, perfil,
+  configurações de pagamento) e `tests/mercadopago.test.ts` (taxa,
+  disponibilidade do checkout, retorno do Mercado Pago).
+- Edge Functions checadas com Deno (`deno check supabase/functions/*/index.ts`).
+- Revisão manual das migrações `001_init.sql` e `002_perfil_mercadopago.sql`
+  a cada mudança de RLS.

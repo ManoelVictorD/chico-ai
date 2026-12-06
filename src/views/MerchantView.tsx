@@ -1,6 +1,16 @@
+// Cadastro de comerciante (iFood — cadastro de parceiro): nome do negócio,
+// categoria (com "outro tipo" que cria a categoria), contato/WhatsApp,
+// endereço, horários, chave Pix, descrição, foto. O cadastro EXIGE conta
+// (login): o comércio fica vinculado ao usuário que cadastrou, para ele
+// gerenciar depois no painel. CNPJ é OPCIONAL — sem ele, cadastra igual.
+// Entrega e retirada, taxa de entrega, pedido mínimo e tempo de preparo
+// seguem o padrão do iFood. Mercado Pago (cartão online) é opcional:
+// chave pública + taxa da conta do comerciante.
+
 import { useState } from 'react';
 import { repo } from '../api/directory';
 import { merchantRegistrationSchema } from '../api/validation';
+import type { AuthUser } from '../api/auth';
 import { adminWaLink } from '../lib/config';
 import { CATEGORIES } from '../lib/types';
 import { IconChat } from '../components/icons';
@@ -8,7 +18,23 @@ import { SectionTitle } from '../components/ui';
 
 type FieldErrors = Record<string, string>;
 
-export function MerchantView({ onSubmitted }: { onSubmitted: () => void }) {
+/** "12,50" / "12.50" / "12" → centavos. Vazio → 0. */
+function parseReaisToCentavos(value: string): number {
+  const v = value.trim().replace(/\./g, '').replace(',', '.');
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n * 100);
+}
+
+export function MerchantView({
+  user,
+  onGoToAccount,
+  onSubmitted,
+}: {
+  user: AuthUser | null;
+  onGoToAccount: () => void;
+  onSubmitted: () => void;
+}) {
   const [nome, setNome] = useState('');
   const [categoriaId, setCategoriaId] = useState('');
   const [categoriaSugerida, setCategoriaSugerida] = useState('');
@@ -21,6 +47,15 @@ export function MerchantView({ onSubmitted }: { onSubmitted: () => void }) {
   const [pixTipo, setPixTipo] = useState('');
   const [horarioTexto, setHorarioTexto] = useState('');
   const [nomeContato, setNomeContato] = useState('');
+  const [cnpj, setCnpj] = useState('');
+  const [fotoUrl, setFotoUrl] = useState('');
+  const [aceitaEntrega, setAceitaEntrega] = useState(true);
+  const [aceitaRetirada, setAceitaRetirada] = useState(true);
+  const [taxaEntrega, setTaxaEntrega] = useState('');
+  const [pedidoMinimo, setPedidoMinimo] = useState('');
+  const [tempoPreparo, setTempoPreparo] = useState('');
+  const [mpPublicKey, setMpPublicKey] = useState('');
+  const [mpTaxa, setMpTaxa] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -43,6 +78,15 @@ export function MerchantView({ onSubmitted }: { onSubmitted: () => void }) {
       pix_tipo: pixTipo,
       horario_texto: horarioTexto,
       nome_contato: nomeContato,
+      cnpj,
+      foto_url: fotoUrl,
+      aceita_entrega: aceitaEntrega,
+      aceita_retirada: aceitaRetirada,
+      taxa_entrega_centavos: parseReaisToCentavos(taxaEntrega),
+      pedido_minimo_centavos: parseReaisToCentavos(pedidoMinimo),
+      tempo_preparo_min: tempoPreparo.trim() ? Number(tempoPreparo) : null,
+      mp_public_key: mpPublicKey,
+      mp_taxa_percentual: mpTaxa.trim() ? Number(mpTaxa.replace(',', '.')) : null,
     });
     if (!result.success) {
       const fieldErrors: FieldErrors = {};
@@ -63,6 +107,26 @@ export function MerchantView({ onSubmitted }: { onSubmitted: () => void }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  // O cadastro de comerciante EXIGE conta: o comércio fica vinculado ao
+  // usuário que cadastrou (iFood — o parceiro tem conta).
+  if (!user) {
+    return (
+      <>
+        <SectionTitle title="Cadastre seu negócio" sub="Primeiro, entre com sua conta — o comércio fica vinculado a ela." />
+        <div className="card" style={{ marginTop: 12 }}>
+          <p className="meta" style={{ margin: 0 }}>
+            Para cadastrar seu negócio você precisa de uma conta no Chico Aí.
+            Assim, só você gerencia seu comércio no painel depois da aprovação.
+            Criar a conta é grátis e leva menos de um minuto.
+          </p>
+          <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 12 }} onClick={onGoToAccount}>
+            Entrar ou criar minha conta
+          </button>
+        </div>
+      </>
+    );
   }
 
   if (done) {
@@ -92,6 +156,15 @@ export function MerchantView({ onSubmitted }: { onSubmitted: () => void }) {
             setPixTipo('');
             setHorarioTexto('');
             setNomeContato('');
+            setCnpj('');
+            setFotoUrl('');
+            setAceitaEntrega(true);
+            setAceitaRetirada(true);
+            setTaxaEntrega('');
+            setPedidoMinimo('');
+            setTempoPreparo('');
+            setMpPublicKey('');
+            setMpTaxa('');
           }}
         >
           Cadastrar outro negócio
@@ -104,7 +177,7 @@ export function MerchantView({ onSubmitted }: { onSubmitted: () => void }) {
     <>
       <SectionTitle
         title="Cadastre seu negócio"
-        sub="Sem CNPJ obrigatório — o app é para todo o comércio da cidade, formal ou não. Depois da aprovação você monta seu catálogo de produtos e recebe pedidos por Pix ou na entrega."
+        sub="Sem CNPJ obrigatório — o app é para todo o comércio da cidade, formal ou não. Depois da aprovação você monta seu catálogo de produtos e recebe pedidos por Pix, cartão online ou na entrega."
       />
 
       <div className="install-banner" style={{ marginTop: 12 }}>
@@ -214,6 +287,36 @@ export function MerchantView({ onSubmitted }: { onSubmitted: () => void }) {
         />
         {errors.whatsapp ? <p className="field-error">{errors.whatsapp}</p> : null}
 
+        <label htmlFor="m-cnpj">
+          CNPJ (opcional)
+          <span className="hint">Quem tem, informa; quem não tem, cadastra igual — o cadastro não exige CNPJ.</span>
+        </label>
+        <input
+          id="m-cnpj"
+          value={cnpj}
+          onChange={(e) => setCnpj(e.target.value)}
+          placeholder="00.000.000/0000-00"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={18}
+        />
+        {errors.cnpj ? <p className="field-error">{errors.cnpj}</p> : null}
+
+        <label htmlFor="m-foto">
+          Foto do negócio (link)
+          <span className="hint">Link de uma foto do seu negócio (Instagram, Google Fotos…). Em breve, upload direto no app.</span>
+        </label>
+        <input
+          id="m-foto"
+          value={fotoUrl}
+          onChange={(e) => setFotoUrl(e.target.value)}
+          placeholder="https://…"
+          inputMode="url"
+          autoComplete="off"
+          maxLength={500}
+        />
+        {errors.foto_url ? <p className="field-error">{errors.foto_url}</p> : null}
+
         <label htmlFor="m-pix">
           Chave Pix (para receber pedidos)
           <span className="hint">
@@ -260,6 +363,66 @@ export function MerchantView({ onSubmitted }: { onSubmitted: () => void }) {
           placeholder="Ex.: Malu"
           autoComplete="name"
         />
+
+        <SectionTitle title="Entrega e retirada" sub="Como o cliente recebe o pedido." />
+        <div className="check-row">
+          <label htmlFor="m-entrega">
+            <input id="m-entrega" type="checkbox" checked={aceitaEntrega} onChange={(e) => setAceitaEntrega(e.target.checked)} />
+            Entrego na casa do cliente
+          </label>
+          <label htmlFor="m-retirada">
+            <input id="m-retirada" type="checkbox" checked={aceitaRetirada} onChange={(e) => setAceitaRetirada(e.target.checked)} />
+            O cliente retira no local
+          </label>
+        </div>
+        {errors.aceita_retirada ? <p className="field-error">{errors.aceita_retirada}</p> : null}
+
+        <label htmlFor="m-taxa-entrega">
+          Taxa de entrega (R$)
+          <span className="hint">Deixe em branco para grátis / a combinar.</span>
+        </label>
+        <input id="m-taxa-entrega" value={taxaEntrega} onChange={(e) => setTaxaEntrega(e.target.value)} placeholder="Ex.: 5,00" inputMode="decimal" maxLength={10} />
+
+        <label htmlFor="m-pedido-min">
+          Pedido mínimo (R$)
+          <span className="hint">Deixe em branco para sem mínimo.</span>
+        </label>
+        <input id="m-pedido-min" value={pedidoMinimo} onChange={(e) => setPedidoMinimo(e.target.value)} placeholder="Ex.: 20,00" inputMode="decimal" maxLength={10} />
+
+        <label htmlFor="m-tempo">
+          Tempo médio de preparo (minutos)
+          <span className="hint">Quanto tempo o pedido leva para ficar pronto. Pode deixar em branco.</span>
+        </label>
+        <input id="m-tempo" value={tempoPreparo} onChange={(e) => setTempoPreparo(e.target.value)} placeholder="Ex.: 30" inputMode="numeric" maxLength={4} />
+
+        <SectionTitle title="Cartão online (Mercado Pago)" sub="Opcional — para receber por cartão no app. Sem isso, o cliente paga por Pix ou na entrega." />
+        <label htmlFor="m-mp-key">
+          Chave pública do Mercado Pago
+          <span className="hint">É pública — o segredo fica guardado com o administrador. Pegue em: Mercado Pago → Seu negócio → Configurações → Credenciais.</span>
+        </label>
+        <input
+          id="m-mp-key"
+          value={mpPublicKey}
+          onChange={(e) => setMpPublicKey(e.target.value)}
+          placeholder="APP_USR-…"
+          autoComplete="off"
+          maxLength={120}
+        />
+        {errors.mp_public_key ? <p className="field-error">{errors.mp_public_key}</p> : null}
+
+        <label htmlFor="m-mp-taxa">
+          Taxa do Mercado Pago (%)
+          <span className="hint">A taxa da SUA conta — veja em “Seu negócio &gt; Custos” no Mercado Pago. A taxa é descontada do que você recebe; o cliente paga o mesmo total. Tabela publicada (dez/2026): cartão à vista 4,98% na hora, 4,48% em 14 dias ou 2,95% em 30 dias.</span>
+        </label>
+        <input
+          id="m-mp-taxa"
+          value={mpTaxa}
+          onChange={(e) => setMpTaxa(e.target.value)}
+          placeholder="Ex.: 4,98"
+          inputMode="decimal"
+          maxLength={6}
+        />
+        {errors.mp_taxa_percentual ? <p className="field-error">{errors.mp_taxa_percentual}</p> : null}
 
         <button type="submit" className="btn btn-primary" style={{ marginTop: 20 }} disabled={saving}>
           {saving ? 'Enviando...' : 'Enviar cadastro para aprovação'}

@@ -2,8 +2,11 @@
 
 > **Todos os comércios de Francisco Dumont num só lugar — e dá para pedir.**
 > Marketplace aberto (tipo iFood, adaptado a cidade pequena): qualquer
-> comerciante se cadastra, monta o catálogo e recebe pedidos por **Pix** ou
-> **na entrega**. PWA leve, mobile-first, offline, sem app de loja.
+> comerciante se cadastra, monta o catálogo e recebe pedidos por **Pix**,
+> **cartão online (Mercado Pago)** ou **na entrega**. PWA leve,
+> mobile-first, online, sem app de loja. O app nasce **vazio** — os
+> comércios entram por cadastro do próprio comerciante (aprovado pelo
+> admin). Nada é mapeado ou inserido pela equipe do app.
 
 ![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 ![CI](https://github.com/ManoelVictorD/chico-ai/actions/workflows/ci.yml/badge.svg)
@@ -12,22 +15,24 @@
 
 Francisco Dumont/MG tem cerca de **7.000 habitantes** (ver nota sobre a
 população abaixo), comércio concentrado no Centro (Av. Odilon Loures +
-Praça da Matriz), internet 4G (5G não existe na cidade) e quase nenhuma
-banda larga fixa. O WhatsApp é o canal universal de contato. O Chico Aí
-nasce para esse contexto:
+Praça da Matriz) e internet boa — as pessoas usam muitos aplicativos. O
+WhatsApp é o canal universal de contato. O Chico Aí nasce para esse
+contexto:
 
 - **Morador:** busca por categoria, vê contato/endereço/horário, liga ou
   chama no WhatsApp, favorita, **pede pelo app** (catálogo + carrinho +
-  Pix ou pagamento na entrega).
-- **Comerciante:** cadastra o negócio **sem CNPJ**, monta o catálogo de
-  produtos, publica ofertas, acompanha pedidos e muda o status
-  (enviado → confirmado → preparando → a caminho → entregue).
+  Pix, cartão online ou pagamento na entrega). Pedir exige conta
+  (nome, e-mail, telefone e endereço de entrega — como no iFood).
+- **Comerciante:** cadastra o negócio **sem CNPJ** (CNPJ é opcional),
+  monta o catálogo de produtos, publica ofertas, acompanha pedidos e muda
+  o status (enviado → confirmado → preparando → a caminho → entregue),
+  configura Pix, entrega/retirada e Mercado Pago no painel.
 - **Admin:** aprova cadastros, acompanha métricas e a monetização.
 
-O seed inicial são os **37 estabelecimentos reais** levantados em
-06/12/2026 (27 verificados + 10 a validar em campo) — o app não nasce
-vazio, mas o coração é o cadastro livre: qualquer tipo de comércio pode
-entrar (categorias abertas; o comerciante pode sugerir um tipo novo).
+O app começa vazio: o primeiro comércio aparece quando o primeiro
+comerciante se cadastra e o admin aprova. O cadastro é aberto — qualquer
+tipo de comércio pode entrar (categorias abertas; o comerciante pode
+sugerir um tipo novo, que vira categoria).
 
 ## População — divergência registrada
 
@@ -41,20 +46,20 @@ projeto) — não é erro de digitação: o Censo contou 4.503, a cidade hoje
 tem mais gente (a estimativa local considera moradores que o Censo não
 captou). Se o IBGE publicar revisão, atualize este README.
 
-## Pagamentos (gratuitos, funcionando)
+## Pagamentos
 
 | Forma | Como funciona | Custo |
 |---|---|---|
 | **Pix** (principal) | O comerciante cadastra a chave Pix; o app gera o código **copia-e-cola (BR Code/EMV, com CRC16)** com o valor exato do pedido. O morador copia, paga no app do banco, avisa no WhatsApp. | Zero por transação |
+| **Cartão online (Mercado Pago)** | O comerciante cadastra a chave pública do Mercado Pago e a taxa da conta dele; o admin guarda o access token no Vault do Supabase. No checkout, o cliente é redirecionado ao Mercado Pago e paga lá (o app nunca vê o cartão). O webhook confirma o pagamento e o pedido vira "confirmado". | Taxa do Mercado Pago, descontada do que o comércio recebe — **explícita no checkout** (ex.: 4,98% na hora, 4,48% em 14 dias, 2,95% em 30 dias — tabela publicada dez/2026; a taxa que vale é a da conta do comerciante). O cliente paga o mesmo total. |
 | **Dinheiro na entrega** | Pago ao receber. | Zero |
 | **Cartão na entrega** | Pago ao receber (maquininha do comerciante). | Zero para o app |
 
-Não há gateway de cartão no app em v1: o caminho gratuito (Pix + na
-entrega) cobre a cidade. Se um dia fizer sentido um gateway (ex.: Mercado
-Pago, sem mensalidade), ele entra como opção — com a taxa por transação
-sempre explícita. **O total do pedido é sempre calculado no servidor
-(função `place_order`) ou no repositório local a partir dos preços do
-banco — nunca aceito do cliente.**
+O cartão online só aparece para o comércio que configurou o Mercado Pago
+(chave pública + taxa + access token no Vault + ativo). Sem isso, o
+cliente paga por Pix ou na entrega. **O total do pedido é sempre
+calculado no servidor (função `place_order` — preços do banco + taxa de
+entrega do comércio) — nunca aceito do cliente.**
 
 ## Monetização (configurável — o Manoel decide)
 
@@ -67,7 +72,7 @@ definido pelo agente — nasce como **`a_definir` (cobrança desligada)**.
 |---|---|
 | `a_definir` | Sem cobrança (padrão inicial). Comissões registradas em 0. |
 | `assinatura_mensal` | Comerciante paga um valor mensal via Pix ao admin; o admin ativa o plano (`plano_status` / `plano_ate`). |
-| `comissao_por_pedido` | O app retém um percentual de cada pedido; o valor fica registrado no pedido para o acerto (repasse manual, via Pix, em v1). |
+| `comissao_por_pedido` | O app retém um percentual de cada pedido; o valor fica registrado no pedido para o acerto (repasse manual, via Pix, em v1). A comissão é calculada sobre o subtotal dos itens (a taxa de entrega não entra). |
 
 Troque `tipo` e os valores quando o Manoel decidir. O valor/tipo é
 decisão dele — nunca do código sozinho.
@@ -76,10 +81,10 @@ decisão dele — nunca do código sozinho.
 
 | Recurso | Serviço | Plano |
 |---|---|---|
-| Banco + Auth + Storage | Supabase | Free tier (suficiente para ~7 mil hab.) |
+| Banco + Auth + Storage + Edge Functions | Supabase | Free tier (suficiente para ~7 mil hab.) |
 | Hospedagem | GitHub Pages (atual) ou Netlify/Vercel | Gratuito |
 | PWA | vite-plugin-pwa | — |
-| Pagamentos | Pix (BR Code gerado no app) | Zero por transação |
+| Pagamentos | Pix (BR Code gerado no app) + Mercado Pago (Checkout Pro, sem mensalidade) | Zero por transação no Pix; taxa do MP só sobre o cartão online |
 
 Nenhum serviço pago. Se algum recurso não couber no free tier, o README
 e a arquitetura registram a limitação e a alternativa gratuita (ver
@@ -91,14 +96,21 @@ O app guarda dados de pessoas — segurança é critério prioritário, não
 opcional. Camadas implementadas (detalhe em `docs/THREAT-MODEL.md` e
 `SECURITY.md`):
 
-- **Supabase (free tier):** Postgres + Auth + Storage.
-- **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001_init.sql`).
-- **Auth:** email + senha forte (mín. 8 caracteres, letra + número); papel
-  (`morador`/`comerciante`/`admin`) definido por trigger, nunca pelo
-  usuário; anti-escalação por trigger.
+- **Supabase (free tier):** Postgres + Auth + Storage + Edge Functions.
+- **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001_init.sql` + `002_perfil_mercadopago.sql`).
+- **Auth:** email + senha forte (mín. 8 caracteres, letra + número);
+  perfil com nome, telefone e endereço de entrega (editável na conta);
+  papel (`morador`/`comerciante`/`admin`) definido por trigger, nunca
+  pelo usuário; anti-escalação por trigger.
 - **Server-side:** total do pedido calculado na função `place_order`
   (SECURITY DEFINER, `search_path` fixo); nenhuma validação confia no
   cliente; CHECK constraints; queries parametrizadas.
+- **Mercado Pago:** o access token e o segredo do webhook ficam no **Vault
+  do Supabase** (só a Edge Function, com service_role, lê); a chave
+  pública é pública por desenho; o comerciante não pode definir o Vault
+  (trigger); o webhook valida a assinatura HMAC (x-signature) do
+  pagamento; o app nunca vê número de cartão (o pagamento acontece na
+  página do Mercado Pago).
 - **XSS/CSRF/headers:** CSP (meta no `index.html` + headers completos no
   `netlify.toml`), HSTS, X-Content-Type-Options, Referrer-Policy;
   sessão por token no header (sem cookie de auth → sem CSRF por cookie);
@@ -123,60 +135,60 @@ Netlify/Vercel para os headers de servidor). Detalhes em
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # vitest (43 testes)
+npm test           # vitest (45 testes)
 npm run typecheck  # tsc
 npm run lint       # eslint
 npm run build      # build de produção + PWA
 ```
 
-Sem nenhuma configuração o app abre em **modo local** (IndexedDB no
-aparelho, offline, com o seed dos 37 comércios). Para o back-end:
+O Supabase é **obrigatório** — sem ele o app mostra a tela de
+"configuração pendente" e não funciona (não há modo offline nem local).
+Para ligar o back-end:
 
 1. Crie um projeto gratuito em https://supabase.com.
 2. No SQL Editor, rode `supabase/migrations/001_init.sql` e depois
-   `supabase/seed.sql`.
+   `supabase/migrations/002_perfil_mercadopago.sql`.
 3. Copie `.env.example` para `.env` e preencha `VITE_SUPABASE_URL` e
    `VITE_SUPABASE_ANON_KEY` (**só a anon key**).
 4. Crie o usuário admin e rode `select public.admin_set_role('<uuid>', 'admin');`
    no SQL Editor (o `uuid` aparece em Authentication → Users).
-5. Detalhes em `supabase/README.md`.
+5. Para o cartão online, publique as Edge Functions e configure os
+   segredos do Mercado Pago no Vault (guia completo em
+   `supabase/README.md` — seção "Mercado Pago").
+6. Detalhes em `supabase/README.md`.
 
 ## Estrutura
 
 ```
 src/
-  lib/        tipos, horas, busca, contatos, dinheiro, Pix, carrinho, config, supabase
-  api/        validation (zod) · repository (contrato) · local-repo (Dexie)
-              supabase-repo (Postgres+RLS) · auth (Supabase Auth) · directory (fachada)
-  db/         Dexie (banco local + seed)
-  data/       seed (37 comércios) + eventos da cidade
+  lib/        tipos, horas, busca, contatos, dinheiro, Pix, carrinho, config,
+              supabase, mercadopago (taxa, checkout, retorno)
+  api/        validation (zod) · repository (contrato) · supabase-repo
+              (Postgres+RLS) · auth (Supabase Auth) · directory (fachada)
   views/      telas: Home, Categoria, Comércio, Ofertas, Favoritos, Carrinho,
               Pedidos, Comerciante, Painel, Admin, Conta, Privacidade
   components/ UI + ícones SVG (sem emoji, sem fonte de ícones)
 supabase/
-  migrations/001_init.sql   RLS + funções (place_order, audit, contadores)
-  seed.sql                  10 categorias + 37 comércios + 3 eventos
+  migrations/001_init.sql            RLS + funções (place_order, audit, contadores)
+  migrations/002_perfil_mercadopago.sql  perfil (telefone/endereço) + Mercado Pago
+              + taxa de entrega + categorias base (10)
+  functions/create-mp-preference/     checkout do Mercado Pago (Edge Function)
+  functions/mp-webhook/               confirmação do pagamento (Edge Function)
 docs/
   architecture.md  ·  THREAT-MODEL.md
 ```
 
-## Validação em campo (obrigatória antes de lançar)
+## Lançamento (o app nasce vazio)
 
-Antes de divulgar o app na cidade, caminhar o **Centro + Covancas**
-e confirmar:
+Não há mapeamento nem seed de comércios: o app abre vazio e cresce com
+o cadastro dos próprios comerciantes. Para lançar na cidade:
 
-1. Os 10 comércios **pendentes** (só nome em base de CNPJ — endereço e
-   telefone a confirmar).
-2. As 3 divergências do levantamento: endereço da Farmácia do
-   Trabalhador (R. Candico Lapa no Maps × Praça Dona Carlota, 144 nas
-   redes); se "Rede Inova Drogarias" é unidade distinta da DrogaCenter;
-   categoria da Barbearia Fonseca no Maps.
-3. Comércios sem presença digital (açougue, material de construção,
-   oficina, lotérica, sorveteria, papelaria, loja de roupa) — o app
-   resolve esse gap, mas precisa da visita para cadastrar.
-4. Testar o pedido de ponta a ponta com um comerciante real (Pix +
-   entrega) e a instalação do PWA num celular Android comum da cidade
-   (4G, aparelho simples).
+1. Ligar o back-end (Supabase) e publicar o PWA.
+2. Convidar os primeiros comerciantes a se cadastrarem (o cadastro leva
+   2 minutos, sem CNPJ) e aprovar os cadastros no admin.
+3. Testar o pedido de ponta a ponta com um comerciante real (Pix +
+   cartão online + entrega) e a instalação do PWA num celular Android
+   comum da cidade (4G, aparelho simples).
 
 ## Licença
 

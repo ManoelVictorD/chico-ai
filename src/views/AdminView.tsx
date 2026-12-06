@@ -1,7 +1,5 @@
 // Admin — moderação dos cadastros + métricas do app.
-// No modo local, este aparelho É o admin (o app nasce com o admin no
-// aparelho de quem opera a cidade). No modo Supabase, só entra quem tem
-// role='admin' (o App verifica antes de abrir esta tela).
+// Só entra quem tem role='admin' (o App verifica antes de abrir esta tela).
 
 import { useEffect, useState } from 'react';
 import { repo } from '../api/directory';

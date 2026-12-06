@@ -119,6 +119,19 @@ export function HomeView({
             )}
           </div>
         </section>
+      ) : businesses.length === 0 ? (
+        <section className="card" style={{ marginTop: 16 }}>
+          <h2 className="section-title" style={{ marginBottom: 8 }}>O comércio da cidade começa aqui</h2>
+          <p className="meta" style={{ margin: 0 }}>
+            O Chico Aí está começando e ainda não há comércios cadastrados. É você
+            que faz a lista crescer: se você tem um negócio em Francisco Dumont,
+            cadastre-o — é grátis e leva poucos minutos. O cadastro passa por uma
+            aprovação rápida do administrador e aí seu comércio aparece aqui.
+          </p>
+          <a className="btn btn-primary btn-block" style={{ marginTop: 12 }} href="#/comerciante">
+            Cadastrar meu negócio
+          </a>
+        </section>
       ) : (
         <>
           <section>
@@ -209,8 +222,9 @@ export function HomeView({
               ))}
             </div>
             <p className="meta" style={{ marginTop: 12 }}>
-              {businesses.length} comércios no ar. Dados do levantamento de 06/12/2026 — a
-              lista cresce com a validação em campo.
+              {businesses.length} comércios no ar. A lista cresce com o cadastro
+              dos próprios comerciantes — cada comércio é cadastrado pelo dono e
+              aprovado pelo administrador.
             </p>
           </section>
         </>
