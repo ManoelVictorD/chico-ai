@@ -15,16 +15,28 @@
 // - Retry com backoff nas chamadas ao Mercado Pago (resiliência): uma
 //   falha transitória (rede, 5xx) não derruba o checkout — tenta de novo.
 // - CORS restrito à origem do app (não '*').
+// - Rate limiting em nível de aplicação (B8, migração 014): 10 chamadas/min
+//   por usuário (tabela rate_limit_buckets via RPC check_rate_limit);
+//   excedeu → 429 com Retry-After. Allowlist de IP NÃO se aplica aqui —
+//   a função é chamada pelo app, de qualquer IP de cliente (ver
+//   docs/seguranca.md — a allowlist só vale para os webhooks do MP).
+// - Limite de payload (A20): body > 64 KB → 413.
 //
 // Segredos da função (supabase secrets set):
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const APP_ORIGINS = [
   'https://manoelvictord.github.io',
   'http://localhost:5173',
 ];
+
+// Rate limiting em nível de aplicação (B8 — migração 014): 10 chamadas/min
+// por usuário. Limite de payload (A20): body > 64 KB → 413.
+const MAX_BODY_BYTES = 65536;
+const RATE_LIMIT = 10;
+const RATE_WINDOW_SECONDS = 60;
 
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') ?? '';
@@ -33,6 +45,34 @@ function corsHeaders(req: Request): Record<string, string> {
     'Access-Control-Allow-Origin': allowed,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   };
+}
+
+/** Rate limiting em nível de aplicação (B8 — o Free não tem limitador de
+ *  plataforma nas Edge Functions). Contador por chave + janela fixa no
+ *  banco (tabela rate_limit_buckets, migração 014, via RPC
+ *  check_rate_limit). Se o RPC falhar, permite e registra (fail-open
+ *  documentado): o JWT + a checagem de dono continuam valendo, e bloquear
+ *  todo checkout por uma falha do limitador seria pior que permitir.
+ *  Excedeu → 429 com Retry-After. */
+async function checkRateLimit(
+  admin: SupabaseClient,
+  key: string,
+): Promise<{ allowed: boolean; retryAfter: number }> {
+  try {
+    const { data, error } = await admin.rpc('check_rate_limit', {
+      p_chave: key,
+      p_limite: RATE_LIMIT,
+      p_janela_segundos: RATE_WINDOW_SECONDS,
+    });
+    if (error) {
+      console.error('rate-limit: RPC falhou (fail-open):', error.message);
+      return { allowed: true, retryAfter: 0 };
+    }
+    return { allowed: data === true, retryAfter: RATE_WINDOW_SECONDS };
+  } catch (err) {
+    console.error('rate-limit: erro (fail-open):', err);
+    return { allowed: true, retryAfter: 0 };
+  }
 }
 
 /** fetch com retry e backoff exponencial (falha transitória não derruba). */
@@ -98,6 +138,22 @@ Deno.serve(async (req) => {
     const { data: { user }, error: authError } = await admin.auth.getUser(token);
     if (authError || !user) {
       return json({ error: 'Não autenticado.' }, 401, headers);
+    }
+
+    // Rate limiting por usuário (antes de qualquer trabalho pesado).
+    const { allowed, retryAfter } = await checkRateLimit(admin, `pref:${user.id}`);
+    if (!allowed) {
+      return json(
+        { error: 'Muitas tentativas. Aguarde um minuto e tente de novo.' },
+        429,
+        { ...headers, 'Retry-After': String(retryAfter) },
+      );
+    }
+
+    // Limite de payload (A20).
+    const contentLength = Number(req.headers.get('content-length') ?? '0');
+    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+      return json({ error: 'Requisição muito grande.' }, 413, headers);
     }
 
     const body = await req.json().catch(() => ({}));
