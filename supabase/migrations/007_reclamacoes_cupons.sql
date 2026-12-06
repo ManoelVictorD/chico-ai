@@ -905,8 +905,20 @@ create trigger complaint_events_audit
   for each row execute function public.log_audit();
 
 -- ============ 14. Realtime ============
-
-alter publication supabase_realtime add table public.complaints;
-alter publication supabase_realtime add table public.coupons;
+-- Idempotente (só adiciona se ainda não for membro — re-rodar não falha).
+do $$
+declare
+  t text;
+begin
+  for t in select unnest(array['complaints', 'coupons']) loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+    execute format('alter table public.%I replica identity full', t);
+  end loop;
+end $$;
 
 commit;
