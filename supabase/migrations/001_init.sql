@@ -22,30 +22,40 @@ begin;
 -- ============ Funções auxiliares (SECURITY DEFINER, search_path fixo) ============
 -- search_path fixo evita hijack por search_path (boa prática de segurança).
 
+-- PL/pgSQL (e não SQL): o corpo só é validado na primeira execução, então
+-- a função pode ser criada ANTES da tabela profiles existir. Uma função
+-- `language sql` é validada na criação e falharia com
+-- "relation public.profiles does not exist" (a tabela só é criada abaixo).
 create or replace function public.is_admin()
 returns boolean
-language sql
+language plpgsql
 security definer
 set search_path = public
 stable
 as $$
-  select exists (
+begin
+  return exists (
     select 1 from public.profiles
     where id = auth.uid() and role = 'admin'
   );
+end;
 $$;
 
+-- PL/pgSQL pelo mesmo motivo da is_admin (a tabela businesses ainda não
+-- existe quando esta função é criada).
 create or replace function public.is_business_owner(p_business_id text)
 returns boolean
-language sql
+language plpgsql
 security definer
 set search_path = public
 stable
 as $$
-  select exists (
+begin
+  return exists (
     select 1 from public.businesses
     where id = p_business_id and owner_id = auth.uid()
   );
+end;
 $$;
 
 -- ============ Perfis (papéis) ============
