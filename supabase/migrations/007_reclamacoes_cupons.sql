@@ -81,9 +81,9 @@ create table if not exists public.coupons (
   usado_em timestamptz,
   order_id_origem text references public.orders (id) on delete set null,
   -- Reclamação que gerou o cupom. A FK é criada DEPOIS da tabela complaints
-  (ver §2.5) — coupons e complaints têm FKs circulares (coupons.complaint_id
-  ↔ complaints.cupom_id), então uma das duas tem que ser adicionada por
-  ALTER TABLE depois que as duas tabelas existem.
+  -- (ver §2.5) — coupons e complaints têm FKs circulares (coupons.complaint_id
+  -- ↔ complaints.cupom_id), então uma das duas tem que ser adicionada por
+  -- ALTER TABLE depois que as duas tabelas existem.
   complaint_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
