@@ -732,8 +732,9 @@ function ComplaintSection({
   );
 }
 
-/** Histórico de eventos de uma reclamação (abertura, resposta, reabertura…). */
-function ComplaintEvents({ complaintId }: { complaintId: string }) {
+/** Histórico de eventos de uma reclamação (abertura, resposta, reabertura…).
+ *  Exportado para o painel do comerciante (mesma leitura, do outro lado). */
+export function ComplaintEvents({ complaintId }: { complaintId: string }) {
   const [events, setEvents] = useState<ComplaintEvent[]>([]);
   const [error, setError] = useState(false);
 

@@ -22,9 +22,11 @@ import { EmptyState, SectionTitle } from '../components/ui';
 
 const NEXT_DELIVERY_STATUS: Record<DeliveryStatus, DeliveryStatus | null> = {
   aguardando_entregador: null,
-  aceita: 'retirado',
+  // 'aceita' → 'retirado' e 'a_caminho' → 'entregue' NÃO avançam pelo botão
+  // genérico: exigem o código de 4 dígitos (confirmPickup/confirmDelivery).
+  aceita: null,
   retirado: 'a_caminho',
-  a_caminho: 'entregue',
+  a_caminho: null,
   entregue: null,
   cancelado: null,
 };
@@ -47,6 +49,8 @@ export function CourierPanelView({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Código de 4 dígitos digitado por entrega (retirada / entrega).
+  const [codigos, setCodigos] = useState<Record<string, string>>({});
 
   async function refresh() {
     setLoading(true);
@@ -163,6 +167,50 @@ export function CourierPanelView({
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível atualizar a entrega.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /** Retirada confirmada com o código de 4 dígitos (o servidor confere). */
+  async function handleConfirmPickup(d: Delivery) {
+    const codigo = (codigos[d.id] ?? '').trim();
+    if (!/^[0-9]{4}$/.test(codigo)) {
+      setError('Digite o código de 4 dígitos da entrega.');
+      return;
+    }
+    setError(null);
+    setInfo(null);
+    setBusyId(d.id);
+    try {
+      await repo().confirmPickup(d.id, codigo);
+      setInfo('Retirada confirmada — o pedido está com você. Atualize para “A caminho” quando sair.');
+      setCodigos((prev) => ({ ...prev, [d.id]: '' }));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível confirmar a retirada — confira o código.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /** Entrega confirmada com o código de 4 dígitos (o servidor confere). */
+  async function handleConfirmDelivery(d: Delivery) {
+    const codigo = (codigos[d.id] ?? '').trim();
+    if (!/^[0-9]{4}$/.test(codigo)) {
+      setError('Digite o código de 4 dígitos da entrega.');
+      return;
+    }
+    setError(null);
+    setInfo(null);
+    setBusyId(d.id);
+    try {
+      await repo().confirmDelivery(d.id, codigo);
+      setInfo('Entrega confirmada — pedido entregue. Obrigado!');
+      setCodigos((prev) => ({ ...prev, [d.id]: '' }));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível confirmar a entrega — confira o código com o cliente.');
     } finally {
       setBusyId(null);
     }
@@ -296,6 +344,16 @@ export function CourierPanelView({
                     {orders[d.order_id] ? ` · total ${formatCents(orders[d.order_id].total_centavos)}` : ''}
                     {orders[d.order_id]?.entrega ? ` · ${orders[d.order_id].entrega}` : ''}
                   </p>
+                  {/* Código de 4 dígitos: o cliente e o comércio veem o mesmo.
+                      Na retirada, o comércio confirma com você; na entrega,
+                      o cliente mostra o código dele — você digita aqui e o
+                      servidor confere. */}
+                  {d.codigo_retirada && d.status !== 'cancelado' && d.status !== 'entregue' ? (
+                    <p style={{ margin: '8px 0 0' }}>
+                      Código da entrega: <strong style={{ letterSpacing: '0.2em' }}>{d.codigo_retirada}</strong>
+                      <span className="meta"> — confirme a retirada e a entrega digitando este código abaixo.</span>
+                    </p>
+                  ) : null}
                   <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
                     {next ? (
                       <button
@@ -320,6 +378,59 @@ export function CourierPanelView({
                       </button>
                     ) : null}
                   </div>
+                  {d.status === 'aceita' ? (
+                    <div style={{ marginTop: 12 }}>
+                      <label className="form" htmlFor={`cod-ret-${d.id}`}>
+                        Código de 4 dígitos (retirada no comércio)
+                        <input
+                          id={`cod-ret-${d.id}`}
+                          value={codigos[d.id] ?? ''}
+                          onChange={(e) => setCodigos((prev) => ({ ...prev, [d.id]: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+                          placeholder="0000"
+                          inputMode="numeric"
+                          maxLength={4}
+                          autoComplete="off"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-block"
+                        style={{ marginTop: 8 }}
+                        disabled={busyId === d.id}
+                        onClick={() => void handleConfirmPickup(d)}
+                      >
+                        Confirmar retirada com o código
+                      </button>
+                    </div>
+                  ) : null}
+                  {d.status === 'a_caminho' ? (
+                    <div style={{ marginTop: 12 }}>
+                      <label className="form" htmlFor={`cod-ent-${d.id}`}>
+                        Código de 4 dígitos (entrega ao cliente)
+                        <input
+                          id={`cod-ent-${d.id}`}
+                          value={codigos[d.id] ?? ''}
+                          onChange={(e) => setCodigos((prev) => ({ ...prev, [d.id]: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+                          placeholder="0000"
+                          inputMode="numeric"
+                          maxLength={4}
+                          autoComplete="off"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-block"
+                        style={{ marginTop: 8 }}
+                        disabled={busyId === d.id}
+                        onClick={() => void handleConfirmDelivery(d)}
+                      >
+                        Confirmar entrega com o código
+                      </button>
+                      <p className="meta" style={{ margin: '8px 0 0' }}>
+                        Peça o código ao cliente na porta — ele vê no detalhe do pedido dele.
+                      </p>
+                    </div>
+                  ) : null}
                   {isActive ? (
                     <p className="meta" style={{ margin: '8px 0 0' }}>
                       Envie sua posição durante a entrega — o cliente acompanha a moto no

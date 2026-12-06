@@ -6,6 +6,14 @@ import { repo } from '../api/directory';
 import type { RepoStats } from '../api/repository';
 import { formatCents } from '../lib/money';
 import { MONETIZACAO } from '../lib/config';
+import {
+  iniciarInscricaoMfa,
+  listarFatoresMfa,
+  removerFatorMfa,
+  verificarInscricaoMfa,
+  type MfaEnrollment,
+  type TotpFactor,
+} from '../lib/mfa';
 import { COURIER_STATUS_LABELS, COURIER_VEHICLE_LABELS, type Business, type Courier, type MerchantRegistration } from '../lib/types';
 import { EmptyState, SectionTitle } from '../components/ui';
 
@@ -321,6 +329,166 @@ export function AdminView({ onOpenBusiness }: { onOpenBusiness: (id: string) => 
           ))}
         </>
       )}
+
+      <MfaSection />
+    </>
+  );
+}
+
+/** Verificação em duas etapas (TOTP) do admin — inscrição com QR + código
+ *  do app autenticador, lista de fatores e remoção. Sem SMS. Sem bloqueio
+ *  de acesso: o admin sem MFA vê o aviso, mas não é trancado para fora
+ *  (lockout seria pior que o aviso — a cobrança é processo). */
+function MfaSection() {
+  const [fatores, setFatores] = useState<TotpFactor[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [inscricao, setInscricao] = useState<MfaEnrollment | null>(null);
+  const [codigo, setCodigo] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+
+  const temVerificado = fatores.some((f) => f.status === 'verified');
+
+  async function carregar() {
+    setCarregando(true);
+    try {
+      setFatores(await listarFatoresMfa());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível carregar o MFA.');
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  useEffect(() => {
+    void carregar();
+  }, []);
+
+  async function handleIniciar() {
+    setError(null);
+    setInfo(null);
+    setOcupado(true);
+    try {
+      setInscricao(await iniciarInscricaoMfa());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível iniciar a verificação em duas etapas.');
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function handleVerificar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inscricao) return;
+    setError(null);
+    setOcupado(true);
+    try {
+      await verificarInscricaoMfa(inscricao.factorId, codigo);
+      setInscricao(null);
+      setCodigo('');
+      setInfo('Verificação em duas etapas ATIVA — o próximo login vai pedir o código do app autenticador.');
+      await carregar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível confirmar o código.');
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function handleRemover(f: TotpFactor) {
+    if (!window.confirm('Remover a verificação em duas etapas desta conta? O login volta a pedir só e-mail e senha.')) return;
+    setError(null);
+    setOcupado(true);
+    try {
+      await removerFatorMfa(f.id);
+      setInfo('Verificação em duas etapas removida.');
+      await carregar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível remover o fator.');
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  return (
+    <>
+      <h3 className="section-title" style={{ marginTop: 20, marginBottom: 8 }}>
+        Verificação em duas etapas (admin)
+      </h3>
+      {error ? <p className="form-error">{error}</p> : null}
+      {info ? <p className="form-ok">{info}</p> : null}
+      {carregando ? (
+        <div className="card">
+          <p className="meta" style={{ margin: 0 }}>Carregando…</p>
+        </div>
+      ) : !temVerificado && !inscricao ? (
+        <div className="card" style={{ borderColor: '#FFB020' }}>
+          <p style={{ margin: 0 }}>
+            <strong>Sua conta de admin ainda não tem verificação em duas etapas.</strong>
+          </p>
+          <p className="meta" style={{ margin: '8px 0 0' }}>
+            Ative abaixo com o app autenticador (Google Authenticator, Authy ou
+            1Password) — é gratuito e leva 1 minuto. Sem SMS. O login continua
+            funcionando sem ela por enquanto, mas o admin é a conta mais
+            importante do app.
+          </p>
+          <button type="button" className="btn btn-primary" style={{ marginTop: 12 }} disabled={ocupado} onClick={() => void handleIniciar()}>
+            {ocupado ? 'Preparando…' : 'Ativar verificação em duas etapas'}
+          </button>
+        </div>
+      ) : null}
+
+      {inscricao ? (
+        <div className="card" style={{ marginTop: 12 }}>
+          <h4 className="section-title" style={{ marginBottom: 8 }}>Escaneie o QR no app autenticador</h4>
+          <img src={inscricao.qrDataUrl} alt="QR para o app autenticador" width={220} height={220} />
+          <p className="meta" style={{ margin: '10px 0 0' }}>
+            Sem câmera? Digite o segredo à mão no app autenticador:
+          </p>
+          <p style={{ margin: '4px 0 0', wordBreak: 'break-all' }}>
+            <code>{inscricao.secret}</code>
+          </p>
+          <form className="form" onSubmit={handleVerificar} noValidate style={{ marginTop: 12 }}>
+            <label htmlFor="mfa-codigo">Código de 6 dígitos do app autenticador *</label>
+            <input
+              id="mfa-codigo"
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="000000"
+              inputMode="numeric"
+              maxLength={6}
+              autoComplete="one-time-code"
+            />
+            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+              <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={ocupado}>
+                {ocupado ? 'Confirmando…' : 'Confirmar ativação'}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setInscricao(null)}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {temVerificado ? (
+        <div className="card" style={{ marginTop: 12 }}>
+          <p style={{ margin: 0 }}>
+            <strong>Verificação em duas etapas ativa</strong> — o login pede o código do app autenticador.
+          </p>
+          {fatores
+            .filter((f) => f.status === 'verified')
+            .map((f) => (
+              <div key={f.id} style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="meta">Fator TOTP ativo desde {new Date(f.created_at).toLocaleDateString('pt-BR')}</span>
+                <button type="button" className="btn btn-danger" disabled={ocupado} onClick={() => void handleRemover(f)}>
+                  Remover
+                </button>
+              </div>
+            ))}
+        </div>
+      ) : null}
     </>
   );
 }

@@ -5,8 +5,9 @@
 // endereço de entrega; senha forte (mín. 12 caracteres, letra + número).
 // Recuperação de senha por e-mail (link do Supabase).
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getCurrentUser, resetPassword, signIn, signInWithEmailLink, signInWithGoogle, signUp, signOut, updateProfile, changePassword, type AuthUser } from '../api/auth';
+import { ativarPush, desativarPush, assinaturaPushAtiva, pushSuportado, permissaoPush } from '../lib/push';
 import { profileSchema } from '../api/validation';
 import { SectionTitle } from '../components/ui';
 import { somAtivo, definirSomAtivo } from '../utils/som-notificacao';
@@ -256,6 +257,9 @@ function ProfileEditor({
   const [confirmaSenha, setConfirmaSenha] = useState('');
   const [senhaMsg, setSenhaMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [trocandoSenha, setTrocandoSenha] = useState(false);
+  const [pushAtivo, setPushAtivo] = useState<boolean | null>(null);
+  const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const [pushOcupado, setPushOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -300,6 +304,48 @@ function ProfileEditor({
       setSenhaMsg({ ok: false, texto: err instanceof Error ? err.message : 'Não foi possível trocar a senha.' });
     } finally {
       setTrocandoSenha(false);
+    }
+  }
+
+  useEffect(() => {
+    let vivo = true;
+    void assinaturaPushAtiva()
+      .then((ativa) => {
+        if (vivo) setPushAtivo(ativa);
+      })
+      .catch(() => {
+        if (vivo) setPushAtivo(false);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  async function handleAtivarPush() {
+    setPushMsg(null);
+    setPushOcupado(true);
+    try {
+      await ativarPush();
+      setPushAtivo(true);
+      setPushMsg('Notificações ativas neste aparelho — você recebe os avisos de pedidos e mensagens mesmo com o app fechado.');
+    } catch (err) {
+      setPushMsg(err instanceof Error ? err.message : 'Não foi possível ativar as notificações.');
+    } finally {
+      setPushOcupado(false);
+    }
+  }
+
+  async function handleDesativarPush() {
+    setPushMsg(null);
+    setPushOcupado(true);
+    try {
+      await desativarPush();
+      setPushAtivo(false);
+      setPushMsg('Notificações desativadas neste aparelho.');
+    } catch (err) {
+      setPushMsg(err instanceof Error ? err.message : 'Não foi possível desativar as notificações.');
+    } finally {
+      setPushOcupado(false);
     }
   }
 
@@ -365,6 +411,40 @@ function ProfileEditor({
           {trocandoSenha ? 'Trocando…' : 'Trocar minha senha'}
         </button>
       </form>
+
+      {/* Notificações push (Web Push gratuito — Android/desktop; no iPhone só
+          funciona com o app instalado na tela inicial, iOS 16.4+). */}
+      <div className="card" style={{ marginTop: 16 }}>
+        <SectionTitle title="Notificações" sub="Avisos de pedidos, mensagens e entregas neste aparelho" />
+        {pushMsg ? <p className="meta" style={{ marginTop: 8 }}>{pushMsg}</p> : null}
+        {!pushSuportado() ? (
+          <p className="meta" style={{ marginTop: 8 }}>
+            Este navegador/aparelho não aceita notificações push do Chico Aí.
+            No iPhone, instale o app na tela inicial (iOS 16.4 ou mais novo) e
+            ative aqui depois.
+          </p>
+        ) : pushAtivo ? (
+          <>
+            <p className="meta" style={{ marginTop: 8 }}>
+              Notificações ativas neste aparelho.
+              {permissaoPush() === 'granted' ? '' : ' (permissão do navegador: ' + permissaoPush() + ')'}
+            </p>
+            <button type="button" className="btn btn-outline" style={{ marginTop: 8 }} disabled={pushOcupado} onClick={() => void handleDesativarPush()}>
+              {pushOcupado ? 'Desativando…' : 'Desativar notificações neste aparelho'}
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="meta" style={{ marginTop: 8 }}>
+              Ative para receber os avisos de pedidos, mensagens do comércio e
+              entregas mesmo com o app fechado.
+            </p>
+            <button type="button" className="btn btn-primary" style={{ marginTop: 8 }} disabled={pushOcupado} onClick={() => void handleAtivarPush()}>
+              {pushOcupado ? 'Ativando…' : 'Ativar notificações'}
+            </button>
+          </>
+        )}
+      </div>
 
       <p className="meta" style={{ marginTop: 12 }}>
         Seus dados: só nome, telefone e endereço, para a conta e a entrega. Nada é
