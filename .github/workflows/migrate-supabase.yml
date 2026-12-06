@@ -50,6 +50,15 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
+      # O host db.<ref>.supabase.co resolve também para IPv6, e o runner não
+      # tem rota IPv6 ("Network is unreachable"). Força IPv4 via PGHOSTADDR
+      # (o libpq usa o IP para o TCP e mantém o hostname para o SSL).
+      - name: Resolver IPv4 do banco (o runner não tem IPv6)
+        run: |
+          IPV4=$(python3 -c "import socket; print(socket.getaddrinfo('db.cwxqpvwrzsqqgekzwkwl.supabase.co', 5432, socket.AF_INET, socket.SOCK_STREAM)[0][4][0])")
+          echo "PGHOSTADDR=$IPV4" >> "$GITHUB_ENV"
+          echo "IPv4 do banco: $IPV4"
+
       - name: Aplicar migrations 001 + 002
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
