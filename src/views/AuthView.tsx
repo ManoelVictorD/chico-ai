@@ -6,7 +6,7 @@
 // Recuperação de senha por e-mail (link do Supabase).
 
 import { useState } from 'react';
-import { getCurrentUser, resetPassword, signIn, signUp, signOut, updateProfile, type AuthUser } from '../api/auth';
+import { getCurrentUser, resetPassword, signIn, signInWithEmailLink, signInWithGoogle, signUp, signOut, updateProfile, type AuthUser } from '../api/auth';
 import { profileSchema } from '../api/validation';
 import { SectionTitle } from '../components/ui';
 
@@ -72,6 +72,37 @@ export function AuthView({
     onUserChange(null);
   }
 
+  async function handleGoogle() {
+    setError(null);
+    setInfo(null);
+    setBusy(true);
+    try {
+      // Redireciona para o Google (OAuth) — não há retorno nesta função.
+      await signInWithGoogle();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível entrar com o Google.');
+      setBusy(false);
+    }
+  }
+
+  async function handleEmailLink() {
+    setError(null);
+    setInfo(null);
+    if (!email.trim()) {
+      setError('Informe seu e-mail para receber o link de entrada.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await signInWithEmailLink(email);
+      setInfo('Enviamos um link de entrada para o seu e-mail. Abra o link para entrar (olhe também o spam).');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível enviar o link.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleRefresh() {
     const u = await getCurrentUser();
     onUserChange(u);
@@ -101,6 +132,19 @@ export function AuthView({
       <form className="form" onSubmit={handleSubmit} noValidate style={{ marginTop: 12 }}>
         {error ? <p className="form-error">{error}</p> : null}
         {info ? <p className="form-ok">{info}</p> : null}
+
+        {/* Login facilitado: Google (um toque, sem senha) ou link por e-mail.
+            O e-mail/senha continua abaixo como alternativa. */}
+        {mode !== 'reset' ? (
+          <>
+            <button type="button" className="btn btn-outline" onClick={() => void handleGoogle()} disabled={busy} style={{ marginTop: 4 }}>
+              Continuar com Google
+            </button>
+            <p className="meta" style={{ textAlign: 'center', margin: '10px 0 0' }}>
+              ou entre com e-mail e senha
+            </p>
+          </>
+        ) : null}
 
         {mode === 'signup' ? (
           <>
@@ -167,6 +211,9 @@ export function AuthView({
           <>
             <button type="button" className="btn btn-outline" onClick={() => { setMode('signup'); setError(null); setInfo(null); }}>
               Não tenho conta — criar uma
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => void handleEmailLink()} disabled={busy}>
+              Entrar com link por e-mail (sem senha)
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => { setMode('reset'); setError(null); setInfo(null); }}>
               Esqueci minha senha
