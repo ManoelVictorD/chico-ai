@@ -235,6 +235,8 @@ jobs:
           $PSQL <<SQL
           INSERT INTO auth.users (
             instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+            confirmation_token, recovery_token, email_change_token_new,
+            email_change_token_current, email_change, phone_change, phone_change_token,
             raw_app_meta_data, raw_user_meta_data, created_at, updated_at
           )
           SELECT
@@ -243,11 +245,19 @@ jobs:
             '$EMAIL_SQL',
             crypt('$PASS_SQL', gen_salt('bf', 10)),
             now(),
+            '', '', '', '', '', '', '',
             '{"provider":"email","providers":["email"]}'::jsonb,
             '{"nome":"Usuário de teste"}'::jsonb,
             now(), now()
           WHERE NOT EXISTS (SELECT 1 FROM auth.users WHERE email = '$EMAIL_SQL');
           SQL
+          # Correção 3 (2026-12-06): o GoTrue lê as colunas de token do
+          # auth.users como texto — NULL nelas quebra o login com 500
+          # "Database error querying schema" (o signup normal grava '' ).
+          # Preenche '' onde for NULL (só no usuário de teste indicado).
+          $PSQL -c "UPDATE auth.users SET confirmation_token = COALESCE(confirmation_token, ''), recovery_token = COALESCE(recovery_token, ''), email_change_token_new = COALESCE(email_change_token_new, ''), email_change_token_current = COALESCE(email_change_token_current, ''), email_change = COALESCE(email_change, ''), phone_change = COALESCE(phone_change, ''), phone_change_token = COALESCE(phone_change_token, '') WHERE email = '$EMAIL_SQL';"
+          # Diagnóstico: a senha gravada confere com o bcrypt do banco?
+          $PSQL -c "SELECT (crypt('$PASS_SQL', encrypted_password) = encrypted_password) AS senha_confere FROM auth.users WHERE email = '$EMAIL_SQL';"
           # Correção (2026-12-06): o GoTrue filtra o login por instance_id —
           # os usuários de teste criados antes desta correção nasceram com
           # instance_id NULL e o login falhava com "Invalid login credentials"
