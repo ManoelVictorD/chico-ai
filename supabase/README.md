@@ -78,6 +78,15 @@ No SQL Editor do projeto, rode **nesta ordem**:
     correção da 011: `couriers` usa `created_at`, não `criado_em` — a
     011 quebrou todo aceite do pool (400). Agora `order by created_at
     desc, id desc limit 1`.
+13. `supabase/migrations/013_limpeza_dados_teste_e2e.sql` — remove os
+    5 comércios "Lanchonete E2E" do catálogo ao vivo (lixo das runs do
+    E2E) + função `cleanup_e2e_business()` (só admin, só `fonte='e2e'`)
+    que o E2E chama ao final de cada run — nenhuma run futura deixa
+    lixo no catálogo.
+14. `supabase/migrations/014_rate_limit_buckets.sql` — rate limiting
+    em nível de aplicação (B8): tabela `rate_limit_buckets` + RPC
+    `check_rate_limit()` usada pelas 5 Edge Functions (429 com
+    `Retry-After`).
 
 Não há seed de comércios: o app nasce vazio e os comércios entram por
 cadastro do próprio comerciante, aprovado pelo admin.
@@ -134,7 +143,7 @@ comércios, produtos, pedidos, usuários e favoritos.
 
 ## 5. Auth (o que está ligado)
 
-- Email + senha forte (mín. 8 caracteres, letra + número); o cadastro
+- Email + senha forte (mín. 12 caracteres, letra + número); o cadastro
   pede nome, telefone e endereço de entrega (pré-preenchidos no checkout).
 - Confirmação de email (ligada por padrão no Supabase).
 - Recuperação de senha por email.
@@ -225,6 +234,7 @@ supabase secrets set SUPABASE_URL=https://<seu-projeto>.supabase.co \
   SUPABASE_SERVICE_ROLE_KEY=<service_role key>
 supabase functions deploy create-mp-preference
 supabase functions deploy mp-webhook
+supabase functions deploy mp-refund
 ```
 
 **O que cada função faz:**
@@ -235,11 +245,25 @@ supabase functions deploy mp-webhook
   a preferência no Mercado Pago (itens do snapshot do pedido + taxa de
   entrega como item, total = total do banco) e devolve o `init_point`.
   Idempotente: se o pedido já tem preferência, devolve a mesma.
+  Rate limiting: 10/min por usuário.
 - `mp-webhook`: recebe a notificação do Mercado Pago, valida a
   assinatura (`x-signature`, HMAC-SHA256) contra os segredos de todos
   os comércios com MP ativo, busca o pagamento na API do MP com o
   access token do dono e atualiza o pedido (`mp_payment_id`,
   `mp_status`; aprovado → status `confirmado`). Idempotente.
+  Rate limiting: 120/min por IP remetente. Allowlist de IP opcional
+  (`MP_WEBHOOK_IP_ALLOWLIST` — só configure com faixa confirmada; sem
+  ela, o HMAC é a validação de origem).
+- `mp-refund`: executa o reembolso consensual no Mercado Pago
+  (`POST /v1/payments/{id}/refunds`, valor parcial = o item). Recebe
+  `{ complaint_id }` (JWT do dono do comércio ou admin) e SÓ executa
+  com os dois consentimentos registrados (`devolucao_status='pendente'`,
+  `devolucao_forma='mp_estorno'`). Idempotente (refund_id gravado +
+  `X-Idempotency-Key` por reclamação). O pedido vai para `reembolsado`
+  quando ainda está `em_disputa`. Rate limiting: 5/min por usuário.
+  Deploy igual ao das outras funções (mesmos segredos
+  `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` — o access token do MP é
+  o do comerciante, lido do Vault).
 
 **Taxa:** a taxa que vale é a da conta do comerciante. Tabela publicada
 do Checkout (dez/2026): cartão à vista 4,98% (na hora), 4,48% (14 dias)
@@ -296,7 +320,7 @@ documentada; falta só a credencial da Armadaine nos segredos.
 O login tem DUAS opções lado a lado (nenhuma some — o usuário escolhe):
 
 1. **E-mail + senha** (sempre existe): cadastro completo (nome, e-mail,
-   telefone, endereço), senha forte (mín. 8 caracteres, letra + número),
+   telefone, endereço), senha forte (mín. 12 caracteres, letra + número),
    recuperação de senha por e-mail. É a opção principal.
 2. **Continuar com Google** (OAuth 2.0 — alternativa adicional): um toque,
    sem senha para lembrar (no Android a conta Google já está no aparelho).
@@ -334,3 +358,17 @@ móveis dos dois sistemas (o Auth é o mesmo — Supabase — em todos). A
 instalação em aparelho real (Android Chrome + iOS Safari) é um teste manual
 a confirmar no aparelho (o manifesto + o service worker já estão validados
 no build).
+
+## 11. Backup por exportação periódica (gratuito — PITR é pago)
+
+O PITR não existe no Free. A alternativa é a exportação diária com
+`pg_dump`, automatizada pelo workflow `.github/workflows/backup-export.yml`
+(todo dia, 03:00 UTC; também manual). O workflow exporta os schemas
+`public` + `auth`, guarda o artefato 7 dias e registra cada run em
+`docs/backup-registros.md` (RPO 24 h, RTO ~1 h, procedimento de restore
+passo a passo). O restore ainda NÃO foi testado contra o banco real (sem
+segundo projeto) — ver `docs/backup-registros.md`.
+
+Segredos do workflow: só `SUPABASE_DB_PASSWORD` (GitHub Secret, já
+existente — o mesmo do workflow de migração). O dump contém dados reais —
+o artefato só é acessível a quem tem acesso ao repo e some após 7 dias.
