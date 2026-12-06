@@ -79,7 +79,14 @@ Deno.serve(async (req) => {
     if (!accessToken) {
       return new Response('ok', { status: 200 });
     }
-    const payment = await fetchPayment(accessToken, paymentId, type);
+    let payment: { status?: string; external_reference?: string } | null;
+    try {
+      payment = await fetchPayment(accessToken, paymentId, type);
+    } catch (err) {
+      // Falha TRANSITÓRIA ao buscar no Mercado Pago → 500 (o MP reenvia).
+      console.error('mp-webhook: falha transitória no Mercado Pago:', err);
+      return new Response('Erro transitório — tente de novo.', { status: 500 });
+    }
     if (!payment) {
       return new Response('ok', { status: 200 });
     }
@@ -113,9 +120,13 @@ Deno.serve(async (req) => {
     return new Response('ok', { status: 200 });
   } catch (err) {
     console.error('mp-webhook falhou:', err);
-    return new Response('ok', { status: 200 });
+    return new Response('Erro transitório — tente de novo.', { status: 500 });
   }
 });
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 /** Busca o pagamento (ou o merchant_order) na API do Mercado Pago. */
 async function fetchPayment(
@@ -126,24 +137,39 @@ async function fetchPayment(
   const endpoint = type === 'merchant_order'
     ? `https://api.mercadopago.com/merchant_orders/${paymentId}`
     : `https://api.mercadopago.com/v1/payments/${paymentId}`;
-  const res = await fetch(endpoint, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) return null;
-  const data = await res.json() as Record<string, unknown>;
-  if (type === 'merchant_order') {
-    // O merchant_order traz os pagamentos dentro de "payments".
-    const payments = (data.payments ?? []) as { status?: string; id?: number }[];
-    const paid = payments.find((p) => p.status === 'approved') ?? payments[0];
-    return {
-      status: paid?.status,
-      external_reference: String(data.external_reference ?? ''),
-    };
+  // Retry com backoff: 5xx/rede é transitório (throw → o chamador devolve
+  // 500 e o Mercado Pago reenvia); 404 é permanente (null → 200, sem reenvio).
+  let lastError: unknown = null;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(endpoint, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (res.status === 404) return null;
+      if (res.status >= 500 && i < 2) {
+        await sleep(500 * 2 ** i);
+        continue;
+      }
+      if (!res.ok) return null;
+      const data = await res.json() as Record<string, unknown>;
+      if (type === 'merchant_order') {
+        const payments = (data.payments ?? []) as { status?: string; id?: number }[];
+        const paid = payments.find((p) => p.status === 'approved') ?? payments[0];
+        return {
+          status: paid?.status,
+          external_reference: String(data.external_reference ?? ''),
+        };
+      }
+      return {
+        status: String(data.status ?? ''),
+        external_reference: String(data.external_reference ?? ''),
+      };
+    } catch (err) {
+      lastError = err;
+      if (i < 2) await sleep(500 * 2 ** i);
+    }
   }
-  return {
-    status: String(data.status ?? ''),
-    external_reference: String(data.external_reference ?? ''),
-  };
+  throw lastError ?? new Error('Falha ao buscar o pagamento no Mercado Pago.');
 }
 
 /** Acha o comerciante cuja assinatura do webhook é válida.
