@@ -511,7 +511,7 @@ export default function App() {
               )
             ) : null}
 
-            {route.name === 'orders' ? <OrdersView orders={myOrders} /> : null}
+            {route.name === 'orders' ? <OrdersView orders={myOrders} user={user} businesses={businesses} /> : null}
 
             {route.name === 'merchant' ? (
               <MerchantView

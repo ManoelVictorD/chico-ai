@@ -15,7 +15,7 @@
 # (SUPABASE_DB_PASSWORD).
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
-#   - Sem entrada: aplica as migrations 001–016 e verifica (RLS, políticas, categorias, funções, bucket).
+#   - Sem entrada: aplica as migrations 001–017 e verifica (RLS, políticas, categorias, funções, bucket).
 #     Seguro re-rodar: as migrations são idempotentes (IF NOT EXISTS /
 #     DROP IF EXISTS / ON CONFLICT) e cada arquivo é transacional
 #     (begin/commit) — falha no meio desfaz o arquivo inteiro.
@@ -70,7 +70,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001–016
+      - name: Aplicar migrations 001–017
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -109,6 +109,8 @@ jobs:
           $PSQL -f supabase/migrations/015_prevencao_reembolso_codigo.sql
           echo "== 016_push_subscriptions.sql =="
           $PSQL -f supabase/migrations/016_push_subscriptions.sql
+          echo "== 017_chat_partner.sql =="
+          $PSQL -f supabase/migrations/017_chat_partner.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -125,7 +127,7 @@ jobs:
           echo "== Categorias base (esperado: 10) =="
           $PSQL -c "SELECT count(*) AS categorias FROM public.categories;"
           echo "== Funções de segurança/negócio =="
-          $PSQL -c "SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND proname IN ('place_order','admin_set_role','handle_new_user','is_admin','is_business_owner','increment_business_counter','log_audit','prevent_role_escalation','prevent_business_privilege_escalation','claim_delivery','handle_order_status_change','sync_delivery_to_order','validate_delivery_transition','validate_delivery_creation','prevent_notification_tamper','prevent_courier_privilege_escalation') ORDER BY proname;"
+          $PSQL -c "SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND proname IN ('place_order','admin_set_role','handle_new_user','is_admin','is_business_owner','increment_business_counter','log_audit','prevent_role_escalation','prevent_business_privilege_escalation','claim_delivery','handle_order_status_change','sync_delivery_to_order','validate_delivery_transition','validate_delivery_creation','prevent_notification_tamper','prevent_courier_privilege_escalation','chat_partner_id','confirm_receipt','confirm_pickup','confirm_delivery','cancel_unconfirmed_orders') ORDER BY proname;"
           echo "== Bucket fotos =="
           $PSQL -c "SELECT id, public FROM storage.buckets WHERE id='fotos';"
           echo "== Tabelas da 003 (esperado: 4) =="

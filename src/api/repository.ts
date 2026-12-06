@@ -118,9 +118,17 @@ export interface DirectoryRepository {
   listOrderMessages(orderId: string): Promise<OrderMessage[]>;
   sendOrderMessage(orderId: string, receiverId: string, conteudo: string): Promise<OrderMessage>;
   markMessagesAsRead(orderId: string): Promise<void>;
+  /** Id da outra parte do chat do pedido (017 — chat_partner_id): o cliente
+   *  recebe o id do dono do comércio; o comerciante, o id do cliente.
+   *  Null quando quem chama não é parte do pedido. */
+  getChatPartnerId(orderId: string): Promise<string | null>;
 
   // Reclamações (o comerciante decide; o padrão automático é a exceção).
   openComplaint(orderId: string, categoria: ComplaintCategory, descricao: string, fotoUrl?: string | null, itemId?: string | null): Promise<string>;
+  /** Sobe a foto da reclamação no bucket 'fotos' (público, só autenticado
+   *  escreve — mesmo padrão das fotos de comércio) e devolve a URL pública
+   *  para guardar em foto_url. Arquivo de imagem, até 5 MB. */
+  uploadComplaintPhoto(file: File, orderId: string): Promise<string>;
   /** Opções pré-definidas de resolução para a categoria (servidor). */
   complaintOptions(categoria: ComplaintCategory): Promise<ComplaintResolutionOption[]>;
   resolveComplaint(complaintId: string, opcao: ComplaintResolutionOption, mensagem?: string | null, valorCentavos?: number | null): Promise<void>;

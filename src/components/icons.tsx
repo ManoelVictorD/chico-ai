@@ -183,6 +183,19 @@ export function IconShare({ className }: IconProps) {
   );
 }
 
+export function IconMoto({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <circle cx="5.5" cy="17.5" r="3.5" />
+      <circle cx="18.5" cy="17.5" r="3.5" />
+      <path d="M5.5 17.5 9 10h5l4.5 7.5" />
+      <path d="M9 10 7 7.5" />
+      <path d="M14 10l2-3.5" />
+      <path d="M9 10l3 7.5" />
+    </Svg>
+  );
+}
+
 export function IconClock({ className }: IconProps) {
   return (
     <Svg className={className}>

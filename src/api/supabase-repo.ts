@@ -604,6 +604,32 @@ export class SupabaseRepository implements DirectoryRepository {
     if (error) throw new Error(`Falha ao marcar mensagens como lidas: ${error.message}`);
   }
 
+  /** Outra parte do chat (017 — chat_partner_id). O cliente não vê o
+   *  owner_id do comércio no tipo Business, então o servidor devolve o id
+   *  da outra parte — só para quem é parte do pedido. */
+  async getChatPartnerId(orderId: string): Promise<string | null> {
+    const { data, error } = await this.client().rpc('chat_partner_id', { p_order_id: orderId });
+    if (error) throw new Error(`Falha ao identificar o outro lado da conversa: ${error.message}`);
+    return (data as string | null) ?? null;
+  }
+
+  /** Foto da reclamação no bucket 'fotos' (público; escrita só autenticado
+   *  — política fotos_insert_auth, 001). O caminho carrega o pedido e um
+   *  id aleatório para não colidir nem vazar nome de arquivo do aparelho. */
+  async uploadComplaintPhoto(file: File, orderId: string): Promise<string> {
+    if (!file.type.startsWith('image/')) throw new Error('A foto precisa ser uma imagem (JPG, PNG ou similar).');
+    if (file.size > 5 * 1024 * 1024) throw new Error('A foto precisa ter no máximo 5 MB.');
+    const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+    const path = `reclamacoes/${orderId}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await this.client().storage.from('fotos').upload(path, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+    if (error) throw new Error(`Falha ao enviar a foto: ${error.message}`);
+    const { data } = this.client().storage.from('fotos').getPublicUrl(path);
+    return data.publicUrl;
+  }
+
   // ============ Reclamações (o comerciante decide; o padrão é a exceção) ============
   // Decisões do Manoel (~14:53–14:57): o cliente abre a reclamação; o
   // COMERCIANTE decide na maioria dos casos (escolhe entre as opções

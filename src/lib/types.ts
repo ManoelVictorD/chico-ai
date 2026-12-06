@@ -276,6 +276,14 @@ export type ComplaintStatus =
   | 'resolvida'
   | 'reaberta';
 
+export const COMPLAINT_STATUS_LABELS: Record<ComplaintStatus, string> = {
+  aberta: 'Aberta — aguardando a resposta do comércio',
+  em_analise: 'Em análise pelo comércio',
+  aguardando_consentimento: 'Aguardando sua confirmação (devolução proposta)',
+  resolvida: 'Resolvida',
+  reaberta: 'Reaberta — aguardando a resposta do comércio',
+};
+
 /** Reclamação de um pedido. O comerciante decide (regra); o padrão automático
  *  por prazo (2h) é só a rede de segurança. O Manoel nunca media. */
 export interface Complaint {

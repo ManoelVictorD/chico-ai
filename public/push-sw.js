@@ -6,9 +6,6 @@
 // O payload vem da Edge Function send-push: { titulo, mensagem, order_id }.
 // Sem payload (ou ilegível), mostra um aviso genérico — nunca falha
 // silenciosamente por causa do conteúdo.
-
-/* eslint-disable no-restricted-globals */
-
 self.addEventListener('push', (event) => {
   let titulo = 'Chico Aí';
   let mensagem = 'Você tem uma novidade no Chico Aí.';
