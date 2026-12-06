@@ -1,0 +1,112 @@
+# Backup do banco por exportação periódica (gratuito).
+#
+# POR QUE ESTE WORKFLOW EXISTE: o PITR (point-in-time recovery) é pago
+# (plano Pro) e NÃO existe no Free. A alternativa gratuita é a exportação
+# periódica do banco com pg_dump — é o que este workflow faz, todo dia,
+# sem custo. O artefato fica guardado 7 dias no GitHub Actions.
+#
+# RPO/RTO DA ALTERNATIVA (documentado — ver docs/backup-registros.md):
+#   - RPO: 24 horas (um backup por dia — perde-se, no pior caso, o dia).
+#   - RTO: ~1 hora para restaurar o schema public num projeto vazio
+#     (pg_restore; o banco é pequeno — cidade de ~7 mil habitantes).
+#   - NÃO é PITR: não há volta a um ponto exato no tempo — só ao último
+#     backup diário. Se um dia o volume justificar, o PITR (Pro) volta
+#     a ser avaliado.
+#
+# COMO FUNCIONA: pg_dump no formato custom (-Fc) dos schemas public + auth
+# via pooler (mesmo caminho do workflow de migração — o host direto é só
+# IPv6 e o runner não tem rota IPv6). A senha vive SÓ em GitHub Secret
+# (SUPABASE_DB_PASSWORD) — nunca no código, nunca no log (o pg_dump a
+# recebe por PGPASSWORD). O artefato inclui o dump + um schema-only em
+# texto (para inspeção) + metadados (data, tamanho, sha256).
+#
+# REGISTRO: cada run bem-sucedido (ou falho) deixa uma linha em
+# docs/backup-registros.md (commit automático pelo próprio workflow,
+# best-effort — se o commit falhar, o backup em si NÃO falha: o artefato
+# e o log do run continuam sendo o registro). O workflow também FALHA
+# (exit 1) se o pg_dump falhar ou gerar arquivo vazio — backup quebrado
+# tem que gritar, não passar silencioso.
+#
+# RESTORE (procedimento testável — passo a passo em docs/backup-registros.md):
+#   pg_restore -d <banco-vazio> --no-owner --no-privileges backup.dump
+# O restore NUNCA foi testado contra o banco real (não há um segundo
+# projeto nem a senha do banco fora do GitHub Secrets) — registrado com
+# honestidade em docs/backup-registros.md. O primeiro restore de teste
+# deve ser feito quando houver um projeto de homologação.
+#
+# SEGURANÇA: o dump CONTÉM dados reais de usuários (pedidos, perfis) —
+# o artefato do GitHub Actions só é acessível a quem tem acesso ao repo,
+# e some após 7 dias (retention-days). NUNCA baixar o dump para máquina
+# pessoal nem anexar em issue/chat. A rotação da senha do banco está em
+# docs/seguranca.md (B5).
+name: Backup do banco (exportação periódica)
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # todo dia, 03:00 UTC (00:00 em Brasília)
+  workflow_dispatch: # manual, para testar
+
+permissions:
+  contents: write # só para commitar a linha de registro em docs/backup-registros.md
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar cliente PostgreSQL
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+
+      - name: Exportar o banco (pg_dump)
+        env:
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export PGSSLMODE=require
+          DATA=$(date -u +%Y-%m-%d)
+          echo "DATA=$DATA" >> "$GITHUB_ENV"
+          # Dump completo (custom format) dos schemas public + auth.
+          pg_dump --format=custom --no-owner --no-privileges \
+            --schema=public --schema=auth \
+            -h aws-0-sa-east-1.pooler.supabase.com -p 5432 \
+            -U postgres.cwxqpvwrzsqqgekzwkwl -d postgres \
+            -f "backup-$DATA.dump"
+          # Schema-only em texto (para inspeção rápida, sem os dados).
+          pg_dump --format=plain --schema-only --no-owner --no-privileges \
+            --schema=public --schema=auth \
+            -h aws-0-sa-east-1.pooler.supabase.com -p 5432 \
+            -U postgres.cwxqpvwrzsqqgekzwkwl -d postgres \
+            -f "backup-$DATA-schema.sql"
+          test -s "backup-$DATA.dump" || { echo "ERRO: dump vazio."; exit 1; }
+          TAMANHO=$(stat -c%s "backup-$DATA.dump")
+          SHA=$(sha256sum "backup-$DATA.dump" | cut -d' ' -f1)
+          echo "TAMANHO=$TAMANHO" >> "$GITHUB_ENV"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+          echo "Dump OK: $TAMANHO bytes, sha256 $SHA"
+
+      - name: Guardar o artefato (retenção 7 dias)
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-chico-ai-${{ env.DATA }}
+          path: |
+            backup-${{ env.DATA }}.dump
+            backup-${{ env.DATA }}-schema.sql
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Registrar o resultado em docs/backup-registros.md
+        continue-on-error: true # o registro nunca pode quebrar o backup
+        run: |
+          set -euo pipefail
+          DATA="${{ env.DATA }}"
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          printf '| %s | sucesso | %s bytes | `%s` | [run](%s) |\n' \
+            "$DATA" "${{ env.TAMANHO }}" "${{ env.SHA }}" "$RUN_URL" \
+            >> docs/backup-registros.md
+          git config user.name "Manoel Victor Duarte"
+          git config user.email "victorduarterabelo@gmail.com"
+          git add docs/backup-registros.md
+          git diff --cached --quiet && echo "Nada a registrar." && exit 0
+          git commit -m "backup: registro da exportação de $DATA (sucesso)"
+          git push
