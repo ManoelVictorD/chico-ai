@@ -149,6 +149,8 @@ export interface DirectoryRepository {
   listActivePromotionsOfProduct(productId: string): Promise<Promotion[]>;
   /** Promoções ativas de um comércio, com o nome do produto (para a seção de promoções do catálogo). */
   listActivePromotionsOfBusiness(businessId: string): Promise<{ promotion: Promotion; productName: string }[]>;
+  /** Todas as promoções ativas da cidade, com produto e comércio (para a página de ofertas). */
+  listActivePromotions(): Promise<{ promotion: Promotion; productName: string; business: Business }[]>;
   addPromotion(businessId: string, input: {
     productId: string;
     tipo: 'percentual' | 'preco_fixo';

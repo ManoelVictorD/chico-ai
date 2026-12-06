@@ -7,7 +7,8 @@
 // Rotas: #/ (início) · #/categoria/:id · #/negocio/:id · #/ofertas ·
 // #/favoritos · #/carrinho · #/pedidos · #/comerciante (cadastro) ·
 // #/painel (comerciante) · #/admin · #/conta · #/privacidade ·
-// #/entregador (cadastro de motoboy) · #/painel-entregador (motoboy).
+// #/entregador (cadastro de motoboy) · #/painel-entregador (motoboy) ·
+// #/ajuda (FAQ + suporte) · #/meus-cupons (cupons do cliente).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { repo } from './api/directory';
@@ -39,6 +40,8 @@ import { MerchantPanelView } from './views/MerchantPanelView';
 import { AdminView } from './views/AdminView';
 import { AuthView } from './views/AuthView';
 import { PrivacyView } from './views/PrivacyView';
+import { HelpView } from './views/HelpView';
+import { CouponsView } from './views/CouponsView';
 import { CourierView } from './views/CourierView';
 import { CourierPanelView } from './views/CourierPanelView';
 
@@ -56,7 +59,9 @@ type Route =
   | { name: 'account' }
   | { name: 'privacy' }
   | { name: 'courier' }
-  | { name: 'courier-panel' };
+  | { name: 'courier-panel' }
+  | { name: 'help' }
+  | { name: 'coupons' };
 
 const CART_KEY = 'chico-ai:carrinho';
 
@@ -98,6 +103,10 @@ function parseRoute(hash: string): Route {
       return { name: 'courier' };
     case 'painel-entregador':
       return { name: 'courier-panel' };
+    case 'ajuda':
+      return { name: 'help' };
+    case 'meus-cupons':
+      return { name: 'coupons' };
     default:
       return { name: 'home' };
   }
@@ -320,6 +329,18 @@ export default function App() {
     setCart((prev) => setCartQty(prev, productId, qty));
   }
 
+  // Preços do carrinho atualizados pelo servidor (quando uma promoção
+  // expirou entre ver o catálogo e fechar o pedido): o Carrinho revalida
+  // os preços antes de confirmar e chama isto com os preços vigentes.
+  function handleUpdateCartPrices(prices: Record<string, number>) {
+    setCart((prev) => ({
+      ...prev,
+      items: prev.items.map((it) =>
+        prices[it.product_id] !== undefined ? { ...it, preco_centavos: prices[it.product_id] } : it,
+      ),
+    }));
+  }
+
   function handleOrderPlaced(order: Order, pixCopiaCola: string | null, mpError?: string | null) {
     setLastOrder({ order, pixCopiaCola, mpError });
     setCart(EMPTY_CART);
@@ -504,6 +525,7 @@ export default function App() {
                   user={user}
                   onGoToAccount={() => navigate('#/conta')}
                   onSetQty={handleSetQtyById}
+                  onUpdatePrices={handleUpdateCartPrices}
                   onClearCart={() => setCart(EMPTY_CART)}
                   onOpenBusiness={(id) => navigate(`#/negocio/${id}`)}
                   onOrderPlaced={handleOrderPlaced}
@@ -562,6 +584,14 @@ export default function App() {
             {route.name === 'courier-panel' ? (
               <CourierPanelView user={user} onGoToAccount={() => navigate('#/conta')} onGoToCourierSignup={() => navigate('#/entregador')} />
             ) : null}
+
+            {route.name === 'help' ? (
+              <HelpView user={user} onGoToAccount={() => navigate('#/conta')} />
+            ) : null}
+
+            {route.name === 'coupons' ? (
+              <CouponsView user={user} businesses={businesses} onGoToAccount={() => navigate('#/conta')} />
+            ) : null}
           </>
         )}
       </main>
@@ -570,7 +600,9 @@ export default function App() {
         <p>
           Chico Aí · Francisco Dumont/MG · feito para a cidade
           <br />
-          <a href="#/privacidade">Privacidade</a> · <a href="#/comerciante">Cadastrar meu negócio</a> ·{' '}
+          <a href="#/privacidade">Privacidade</a> · <a href="#/ajuda">Ajuda e suporte</a> · <a href="#/meus-cupons">Meus cupons</a>
+          <br />
+          <a href="#/comerciante">Cadastrar meu negócio</a> ·{' '}
           <a href="#/painel">Painel do comerciante</a> · <a href="#/admin">Admin</a>
           <br />
           <a href="#/entregador">Quero entregar (motoboy)</a> · <a href="#/painel-entregador">Painel do motoboy</a>

@@ -844,6 +844,33 @@ export class SupabaseRepository implements DirectoryRepository {
     return out;
   }
 
+  /** Todas as promoções ativas da cidade (para a página de ofertas). O
+   *  limite de usos é conferido no cliente: o Supabase não expressa
+   *  "usados < limite OU limite nulo" numa única condição simples aqui —
+   *  o filtro final é feito em JS (a lista é pequena, um comércio por vez). */
+  async listActivePromotions(): Promise<{ promotion: Promotion; productName: string; business: Business }[]> {
+    const now = new Date().toISOString();
+    const { data, error } = await this.client()
+      .from('promotions')
+      .select('*, products(nome), businesses(*)')
+      .eq('ativo', true)
+      .lte('data_inicio', now)
+      .gt('data_fim', now)
+      .order('data_inicio', { ascending: false })
+      .limit(100);
+    if (error) throw new Error(`Falha ao listar promoções: ${error.message}`);
+    const out: { promotion: Promotion; productName: string; business: Business }[] = [];
+    for (const row of data ?? []) {
+      const promo = toPromotion(row as Record<string, unknown>);
+      if (promo.limite !== null && promo.usados >= promo.limite) continue;
+      const prod = (row as Record<string, unknown>).products as { nome?: string } | null;
+      const biz = (row as Record<string, unknown>).businesses as Record<string, unknown> | null;
+      if (!biz || biz.status !== 'ativo') continue;
+      out.push({ promotion: promo, productName: prod?.nome ?? 'Produto', business: toBusiness(biz) });
+    }
+    return out;
+  }
+
   // ============ Ajuda e suporte ============
   // Artigos da central de ajuda (help_articles) + abertura de ticket
   // (support_tickets). O atendimento é HUMANO em v1 — o campo atendido_por

@@ -3,7 +3,7 @@ import { repo } from '../api/directory';
 import { adminWaLink } from '../lib/config';
 import { formatPhone, mapsLink } from '../lib/contacts';
 import { formatCents } from '../lib/money';
-import { categoryById, type Business, type Offer, type Product } from '../lib/types';
+import { categoryById, type Business, type Offer, type PrecoVigente, type Product, type Promotion } from '../lib/types';
 import { IconCart, IconHeart, IconMinus, IconPlus, IconShare } from '../components/icons';
 import { ContactButtons, HoursBlock, OpenBadge } from '../components/ui';
 
@@ -30,6 +30,10 @@ export function BusinessView({
   const [shared, setShared] = useState(false);
   const [products, setProducts] = useState<Product[] | null>(null);
   const [productsError, setProductsError] = useState<string | null>(null);
+  // Preço vigente de cada produto (o servidor é a autoridade: se há
+  // promoção ativa, o vigente é o promocional; senão, o do catálogo).
+  const [precos, setPrecos] = useState<Record<string, PrecoVigente>>({});
+  const [promocoes, setPromocoes] = useState<{ promotion: Promotion; productName: string }[]>([]);
   const category = categoryById(business.categoria_id);
   const mapsUrl = mapsLink(business);
 
@@ -47,6 +51,39 @@ export function BusinessView({
       alive = false;
     };
   }, [business.id]);
+
+  // Preços vigentes + promoções ativas (para o preço riscado e a seção).
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const list = await repo().listProductsOfBusiness(business.id);
+        const vigentes = await Promise.all(list.map((p) => repo().getPrecoVigente(p.id).catch(() => null)));
+        if (!alive) return;
+        const map: Record<string, PrecoVigente> = {};
+        list.forEach((p, i) => {
+          if (vigentes[i]) map[p.id] = vigentes[i] as PrecoVigente;
+        });
+        setPrecos(map);
+        setPromocoes(await repo().listActivePromotionsOfBusiness(business.id));
+      } catch {
+        // Sem preço vigente, o catálogo mostra o preço do produto — o
+        // servidor recalcula tudo no pedido mesmo assim.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [business.id]);
+
+  /** Preço que o cliente paga agora (promocional, se houver). */
+  function precoExibido(p: Product): { atual: number; original: number | null } {
+    const vigente = precos[p.id];
+    if (vigente && vigente.preco_centavos < p.preco_centavos) {
+      return { atual: vigente.preco_centavos, original: p.preco_centavos };
+    }
+    return { atual: p.preco_centavos, original: null };
+  }
 
   async function handleShare() {
     const url = `${window.location.origin}${window.location.pathname}#/negocio/${business.id}`;
@@ -137,18 +174,27 @@ export function BusinessView({
         ) : (
           products.map((p) => {
             const qty = cartQtyByProduct[p.id] ?? 0;
+            const preco = precoExibido(p);
             return (
               <div key={p.id} className="card product-row">
                 <div className="product-info">
                   <strong>{p.nome}</strong>
                   {p.descricao ? <p className="meta">{p.descricao}</p> : null}
-                  <span className="product-price">{formatCents(p.preco_centavos)}</span>
+                  {preco.original !== null ? (
+                    <span className="product-price">
+                      <s style={{ color: 'var(--muted)', marginRight: 8 }}>{formatCents(preco.original)}</s>
+                      {formatCents(preco.atual)}{' '}
+                      <span className="badge badge-open">Promoção</span>
+                    </span>
+                  ) : (
+                    <span className="product-price">{formatCents(preco.atual)}</span>
+                  )}
                 </div>
                 {qty === 0 ? (
                   <button
                     type="button"
                     className="btn btn-primary product-add"
-                    onClick={() => onAddToCart(p)}
+                    onClick={() => onAddToCart({ ...p, preco_centavos: preco.atual })}
                     aria-label={`Adicionar ${p.nome} ao carrinho`}
                   >
                     <IconCart className="icon" /> Adicionar
@@ -179,6 +225,42 @@ export function BusinessView({
           })
         )}
       </section>
+
+      {/* Promoções ativas do comércio (desconto % ou preço fixo). */}
+      {promocoes.length > 0 ? (
+        <section aria-label="Promoções" style={{ marginTop: 16 }}>
+          <h3 className="section-title" style={{ marginBottom: 4 }}>Promoções</h3>
+          <p className="section-sub" style={{ marginBottom: 12 }}>
+            Preços com desconto por tempo limitado — o preço riscado é o normal.
+          </p>
+          {promocoes.map(({ promotion, productName }) => {
+            const produto = products?.find((p) => p.id === promotion.product_id) ?? null;
+            const original = produto?.preco_centavos ?? null;
+            const promo =
+              promotion.tipo === 'preco_fixo'
+                ? promotion.preco_promocional_centavos
+                : original !== null && promotion.desconto_percentual !== null
+                  ? Math.round((original * (100 - promotion.desconto_percentual)) / 100)
+                  : null;
+            return (
+              <div key={promotion.id} className="card offer-card" style={{ marginBottom: 8 }}>
+                <strong>{productName}</strong>
+                {promo !== null && original !== null ? (
+                  <p style={{ margin: '4px 0 0' }}>
+                    <s style={{ color: 'var(--muted)', marginRight: 8 }}>{formatCents(original)}</s>
+                    <strong>{formatCents(promo)}</strong>{' '}
+                    <span className="badge badge-open">Promoção</span>
+                  </p>
+                ) : null}
+                <p className="validade" style={{ marginTop: 4 }}>
+                  Válido até {new Date(promotion.data_fim).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                  {promotion.limite !== null ? ` · restam ${Math.max(0, promotion.limite - promotion.usados)} de ${promotion.limite} unidades` : ''}
+                </p>
+              </div>
+            );
+          })}
+        </section>
+      ) : null}
 
       <div className="card">
         <dl style={{ margin: 0 }}>

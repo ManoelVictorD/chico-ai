@@ -27,6 +27,7 @@ export function CartView({
   user,
   onGoToAccount,
   onSetQty,
+  onUpdatePrices,
   onClearCart,
   onOpenBusiness,
   onOrderPlaced,
@@ -36,6 +37,8 @@ export function CartView({
   user: AuthUser | null;
   onGoToAccount: () => void;
   onSetQty: (productId: string, qty: number) => void;
+  /** Atualiza os preços dos itens do carrinho com os preços vigentes do servidor. */
+  onUpdatePrices: (prices: Record<string, number>) => void;
   onClearCart: () => void;
   onOpenBusiness: (businessId: string) => void;
   onOrderPlaced: (order: Order, pixCopiaCola: string | null, mpError?: string | null) => void;
@@ -45,6 +48,9 @@ export function CartView({
   const [observacao, setObservacao] = useState('');
   const [retirada, setRetirada] = useState(false);
   const [pagamento, setPagamento] = useState<PaymentMethod>('pix');
+  const [cupom, setCupom] = useState('');
+  const [avisoPreco, setAvisoPreco] = useState<string | null>(null);
+  const [precosValidados, setPrecosValidados] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +94,14 @@ export function CartView({
     );
   }
 
+  // Mudar a quantidade invalida a revalidação de preços: o cliente
+  // confirma de novo com os preços vigentes.
+  function handleSetQty(productId: string, qty: number) {
+    setPrecosValidados(false);
+    setAvisoPreco(null);
+    onSetQty(productId, qty);
+  }
+
   async function handleConfirm(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -112,6 +126,41 @@ export function CartView({
       setError('Informe o endereço de entrega (ou escolha retirada no local).');
       return;
     }
+    // Revalidação de preços (1d): a promoção pode ter expirado entre ver o
+    // catálogo e fechar o pedido. O SERVIDOR já usaria o preço normal — mas
+    // o cliente precisa saber ANTES de pagar. Na primeira confirmação,
+    // buscamos o preço vigente de cada item; se algum mudou, atualizamos o
+    // carrinho, avisamos explicitamente e pedimos uma segunda confirmação.
+    if (!precosValidados) {
+      setSending(true);
+      try {
+        const vigentes = await Promise.all(cart.items.map((it) => repo().getPrecoVigente(it.product_id)));
+        const mudancas: { nome: string; antes: number; agora: number }[] = [];
+        const novosPrecos: Record<string, number> = {};
+        cart.items.forEach((it, i) => {
+          const vigente = vigentes[i];
+          if (vigente && vigente.preco_centavos !== it.preco_centavos) {
+            mudancas.push({ nome: it.nome, antes: it.preco_centavos, agora: vigente.preco_centavos });
+            novosPrecos[it.product_id] = vigente.preco_centavos;
+          }
+        });
+        setPrecosValidados(true);
+        if (mudancas.length > 0) {
+          onUpdatePrices(novosPrecos);
+          setAvisoPreco(
+            'O preço mudou desde que você montou o carrinho: ' +
+              mudancas.map((m) => `${m.nome} foi de ${formatCents(m.antes)} para ${formatCents(m.agora)}`).join('; ') +
+              '. A promoção acabou (ou o preço mudou) — o servidor cobra o preço normal. Confira o novo total abaixo e confirme de novo, se estiver de acordo.',
+          );
+          return;
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Não foi possível conferir os preços. Tente de novo.');
+        return;
+      } finally {
+        setSending(false);
+      }
+    }
     setSending(true);
     try {
       const { order, pixCopiaCola } = await repo().placeOrder({
@@ -122,6 +171,7 @@ export function CartView({
         entrega: retirada ? 'Retirada no local' : entrega.trim() || null,
         observacao: observacao.trim() || null,
         retirada,
+        cupomCodigo: cupom.trim() || null,
       });
       if (metodoValido === 'cartao_online') {
         // Cartão online: o pedido existe; agora abre o checkout do
@@ -164,7 +214,7 @@ export function CartView({
               <button
                 type="button"
                 className="qty-btn"
-                onClick={() => onSetQty(item.product_id, item.quantidade - 1)}
+                onClick={() => handleSetQty(item.product_id, item.quantidade - 1)}
                 aria-label={`Remover um ${item.nome}`}
               >
                 <IconMinus className="icon" />
@@ -173,7 +223,7 @@ export function CartView({
               <button
                 type="button"
                 className="qty-btn"
-                onClick={() => onSetQty(item.product_id, item.quantidade + 1)}
+                onClick={() => handleSetQty(item.product_id, item.quantidade + 1)}
                 aria-label={`Adicionar mais um ${item.nome}`}
               >
                 <IconPlus className="icon" />
@@ -272,6 +322,28 @@ export function CartView({
           <label htmlFor="c-obs">Observação (opcional)</label>
           <textarea id="c-obs" value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={200} />
 
+          <label htmlFor="c-cupom">
+            Cupom de desconto (opcional)
+            <span className="hint">Se você tem um cupom (ex.: de uma reclamação resolvida), digite o código — o servidor valida e aplica o desconto.</span>
+          </label>
+          <input
+            id="c-cupom"
+            value={cupom}
+            onChange={(e) => setCupom(e.target.value.toUpperCase().replace(/\s/g, ''))}
+            placeholder="Ex.: CHICO-AB12CD34"
+            autoComplete="off"
+            maxLength={30}
+          />
+
+          {avisoPreco ? (
+            <div className="card" style={{ marginTop: 12, borderColor: '#FFB020' }}>
+              <p style={{ margin: 0 }}>
+                <strong>Preço atualizado antes de confirmar</strong>
+              </p>
+              <p className="meta" style={{ margin: '6px 0 0' }}>{avisoPreco}</p>
+            </div>
+          ) : null}
+
           <fieldset className="pay-fieldset">
             <legend>Como vai pagar?</legend>
             {metodosDisponiveis.map((m) => (
@@ -365,6 +437,10 @@ export function OrderConfirmationView({
         </p>
         <p style={{ margin: '8px 0 0', fontWeight: 400 }}>
           O comércio confirma e prepara. Você acompanha o andamento em “Meus pedidos”.
+        </p>
+        <p style={{ margin: '8px 0 0', fontWeight: 400 }}>
+          Quando o comércio enviar seu pedido, o código de retirada de 4 dígitos
+          aparece no detalhe do pedido — mostre-o ao motoboy na hora de receber.
         </p>
       </div>
 
