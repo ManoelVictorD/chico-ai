@@ -15,10 +15,10 @@
 # (SUPABASE_DB_PASSWORD).
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
-#   - Sem entrada: aplica as migrations 001 + 002 e verifica (RLS, políticas,
-#     categorias, funções, bucket). Seguro re-rodar: as migrations são
-#     idempotentes (IF NOT EXISTS / ON CONFLICT) e cada arquivo é transacional
-#     (begin/commit) — falha no meio desfaz o arquivo inteiro.
+#   - Sem entrada: aplica as migrations 001 + 002 + 003 e verifica (RLS,
+#     políticas, categorias, funções, bucket). Seguro re-rodar: as migrations
+#     são idempotentes (IF NOT EXISTS / ON CONFLICT) e cada arquivo é
+#     transacional (begin/commit) — falha no meio desfaz o arquivo inteiro.
 #   - Com `admin_uuid`: além de migrar, promove o usuário indicado a admin
 #     (confirma o e-mail e muda o papel). É o bootstrap do PRIMEIRO admin:
 #     a função admin_set_role exige um admin já existente (proteção
@@ -58,7 +58,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001 + 002
+      - name: Aplicar migrations 001 + 002 + 003
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -69,6 +69,8 @@ jobs:
           $PSQL -f supabase/migrations/001_init.sql
           echo "== 002_perfil_mercadopago.sql =="
           $PSQL -f supabase/migrations/002_perfil_mercadopago.sql
+          echo "== 003_tracking_notificacoes_entregas.sql =="
+          $PSQL -f supabase/migrations/003_tracking_notificacoes_entregas.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -85,9 +87,17 @@ jobs:
           echo "== Categorias base (esperado: 10) =="
           $PSQL -c "SELECT count(*) AS categorias FROM public.categories;"
           echo "== Funções de segurança/negócio =="
-          $PSQL -c "SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND proname IN ('place_order','admin_set_role','handle_new_user','is_admin','is_business_owner','increment_business_counter','log_audit','prevent_role_escalation','prevent_business_privilege_escalation') ORDER BY proname;"
+          $PSQL -c "SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND proname IN ('place_order','admin_set_role','handle_new_user','is_admin','is_business_owner','increment_business_counter','log_audit','prevent_role_escalation','prevent_business_privilege_escalation','claim_delivery','handle_order_status_change','sync_delivery_to_order','validate_delivery_transition','validate_delivery_creation','prevent_notification_tamper','prevent_courier_privilege_escalation') ORDER BY proname;"
           echo "== Bucket fotos =="
           $PSQL -c "SELECT id, public FROM storage.buckets WHERE id='fotos';"
+          echo "== Tabelas da 003 (esperado: 4) =="
+          $PSQL -c "SELECT count(*) AS tabelas_003 FROM pg_tables WHERE schemaname='public' AND tablename IN ('order_status_history','notifications','couriers','deliveries');"
+          echo "== Índice de idempotência (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS idx_idempotencia FROM pg_indexes WHERE schemaname='public' AND indexname='orders_idempotencia_key_uidx';"
+          echo "== plano_status aceita 'cancelado' (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS aceita_cancelado FROM pg_constraint WHERE conname='businesses_plano_status_check' AND pg_get_constraintdef(oid) LIKE '%cancelado%';"
+          echo "== Realtime (esperado: 4 tabelas) =="
+          $PSQL -c "SELECT tablename FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' ORDER BY tablename;"
 
       - name: Promover admin (opcional)
         if: ${{ inputs.admin_uuid != '' }}
