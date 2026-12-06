@@ -61,21 +61,38 @@ cliente paga por Pix ou na entrega. **O total do pedido é sempre
 calculado no servidor (função `place_order` — preços do banco + taxa de
 entrega do comércio) — nunca aceito do cliente.**
 
-## Monetização (configurável — o Manoel decide)
+## Monetização (decidida — assinatura mensal, automática)
 
-O app **não é gratuito**: o Manoel cobra, mas **barato**. O mecanismo está
-implementado e é **configurável** (`src/lib/config.ts` → `MONETIZACAO`;
-no Supabase, `app_config` → chave `monetizacao`). Nenhum preço foi
-definido pelo agente — nasce como **`a_definir` (cobrança desligada)**.
+O app **não é gratuito**: o Manoel cobra **R$ 29/mês por comerciante**
+(assinatura mensal — o valor pode ser ajustado depois, mas a modalidade é
+essa). A cobrança é **AUTOMÁTICA e RECORRENTE** (Mercado Pago Assinaturas /
+Pix Automático — o comerciante autoriza UMA vez; o valor é debitado todo mês).
+Se o pagamento falhar, o acesso é suspenso AUTOMATICAMENTE
+(`plano_status = 'inadimplente'` → o `place_order` bloqueia novos pedidos
+até regularizar). Nada de Pix manual. O pagamento do cliente vai direto ao
+comerciante (Pix/MP); a remuneração do Manoel (Armadaine) é separada e
+automática. Detalhes em `docs/regras-de-negocio.md` §2.
 
 | Tipo | Como funciona |
 |---|---|
-| `a_definir` | Sem cobrança (padrão inicial). Comissões registradas em 0. |
-| `assinatura_mensal` | Comerciante paga um valor mensal via Pix ao admin; o admin ativa o plano (`plano_status` / `plano_ate`). |
-| `comissao_por_pedido` | O app retém um percentual de cada pedido; o valor fica registrado no pedido para o acerto (repasse manual, via Pix, em v1). A comissão é calculada sobre o subtotal dos itens (a taxa de entrega não entra). |
+| `assinatura_mensal` | **Ativo (decidido).** Comerciante paga R$ 29/mês via MP Assinaturas; o `plano_status`/`plano_ate` é atualizado pelo webhook de assinatura. |
+| `a_definir` | Sem cobrança (estado inicial, antes da decisão). Comissões registradas em 0. |
+| `comissao_por_pedido` | Não usado (o modelo decidido é a assinatura). O app retém um percentual de cada pedido; o valor fica registrado no pedido para o acerto. A comissão é calculada sobre o subtotal dos itens (a taxa de entrega não entra). |
 
-Troque `tipo` e os valores quando o Manoel decidir. O valor/tipo é
-decisão dele — nunca do código sozinho.
+## Documentação (tudo no repositório)
+
+| Documento | Conteúdo |
+|---|---|
+| `docs/arquitetura.md` | Arquitetura (PWA + Supabase + Edge Functions + GitHub Pages), banco, Edge Functions, Realtime, GitHub Actions, amarração. |
+| `docs/regras-de-negocio.md` | TODAS as regras de negócio (monetização, todos os comércios, catálogo, entrega híbrida, promoções, cupons, reclamações, devolução consensual, comunicação, GPS, login, ajuda/suporte, design, custo zero). |
+| `docs/seguranca.md` | Segurança (baseline §2, RLS, Vault, HMAC, LGPD, auditoria) + o subitem "Pagamentos (Mercado Pago)". |
+| `docs/fluxos.md` | Os fluxos principais passo a passo (cadastro, pedido, pagamento, entrega, reclamação, cupom, assinatura, chat). |
+| `docs/custo-zero.md` | Cada API/serviço usado e a confirmação de que é gratuito (com o limite). |
+| `docs/escala.md` | A infraestrutura Free e a confirmação de que aguenta a demanda inicial. |
+| `supabase/README.md` | Guia de setup do Supabase (migrations, Edge Functions, MP, admin). |
+| `supabase/SCHEMA.md` | O schema do banco (ERD, tabelas, funções, fluxos). |
+
+A documentação é parte da entrega — se uma regra mudar, a doc muda junto.
 
 ## Custo: zero
 
@@ -93,24 +110,25 @@ e a arquitetura registram a limitação e a alternativa gratuita (ver
 ## Segurança (todas as camadas)
 
 O app guarda dados de pessoas — segurança é critério prioritário, não
-opcional. Camadas implementadas (detalhe em `docs/THREAT-MODEL.md` e
-`SECURITY.md`):
+opcional. Camadas implementadas (detalhe em `docs/seguranca.md`):
 
 - **Supabase (free tier):** Postgres + Auth + Storage + Edge Functions.
-- **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001_init.sql` + `002_perfil_mercadopago.sql`).
-- **Auth:** email + senha forte (mín. 8 caracteres, letra + número);
-  perfil com nome, telefone e endereço de entrega (editável na conta);
-  papel (`morador`/`comerciante`/`admin`) definido por trigger, nunca
-  pelo usuário; anti-escalação por trigger.
+- **RLS em TODAS as tabelas** — nenhuma tabela sem RLS (`supabase/migrations/001–008`).
+- **Auth:** email + senha forte (mín. 8 caracteres, letra + número) + Google
+  OAuth 2.0 + link por e-mail; perfil com nome, telefone e endereço de entrega
+  (editável na conta); papel (`morador`/`comerciante`/`admin`) definido por
+  trigger, nunca pelo usuário; anti-escalação por trigger. 2FA por SMS
+  removido (decisão do Manoel — custo + suporte); TOTP futuro/opcional.
 - **Server-side:** total do pedido calculado na função `place_order`
-  (SECURITY DEFINER, `search_path` fixo); nenhuma validação confia no
-  cliente; CHECK constraints; queries parametrizadas.
+  (SECURITY DEFINER, `search_path` fixo); promoção e cupom validados no
+  servidor; devolução consensual com valor server-side; nenhuma validação
+  confia no cliente; CHECK constraints; queries parametrizadas.
 - **Mercado Pago:** o access token e o segredo do webhook ficam no **Vault
   do Supabase** (só a Edge Function, com service_role, lê); a chave
   pública é pública por desenho; o comerciante não pode definir o Vault
   (trigger); o webhook valida a assinatura HMAC (x-signature) do
   pagamento; o app nunca vê número de cartão (o pagamento acontece na
-  página do Mercado Pago).
+  página do Mercado Pago); idempotência no webhook e na preferência.
 - **XSS/CSRF/headers:** CSP (meta no `index.html` + headers completos no
   `netlify.toml`), HSTS, X-Content-Type-Options, Referrer-Policy;
   sessão por token no header (sem cookie de auth → sem CSRF por cookie);
@@ -118,17 +136,19 @@ opcional. Camadas implementadas (detalhe em `docs/THREAT-MODEL.md` e
 - **Segredos:** só em variáveis de ambiente; o cliente usa **só a anon
   key + RLS**; a `service_role` key **nunca** vai para o cliente.
 - **Audit logging:** trigger `log_audit` (quem, o quê, quando — só nomes
-  de colunas, nunca valores/sensíveis).
+  de colunas, nunca valores/sensíveis) + `order_status_history` +
+  `subscription_events` + `complaint_events`.
 - **LGPD:** minimização de dados, consentimento no cadastro, direito a
-  apagar/exportar, política de privacidade no app (`#/privacidade`).
+  apagar/exportar, política de privacidade no app (`#/privacidade`); a
+  posição do motoboy é só durante a entrega ativa e é apagada ao fim.
 - **CI:** `npm audit --audit-level=high` bloqueante + Gitleaks + Trivy.
 
 **O que NÃO foi possível no free tier:** OTP por WhatsApp/telefone
 (exige Twilio pago — o Supabase Auth gratuito só faz email); rate
 limiting dedicado de API (existe o limite do plano free do Supabase);
 headers completos de segurança no GitHub Pages (só via meta CSP — use
-Netlify/Vercel para os headers de servidor). Detalhes em
-`docs/architecture.md`.
+Netlify/Vercel para os headers de servidor); PITR (é Pro). Detalhes em
+`docs/seguranca.md` e `docs/custo-zero.md`.
 
 ## Como rodar (5 minutos)
 
@@ -146,12 +166,13 @@ O Supabase é **obrigatório** — sem ele o app mostra a tela de
 Para ligar o back-end:
 
 1. Crie um projeto gratuito em https://supabase.com.
-2. No SQL Editor, rode `supabase/migrations/001_init.sql` e depois
-   `supabase/migrations/002_perfil_mercadopago.sql`.
+2. No SQL Editor (ou pelo workflow `.github/workflows/migrate-supabase.yml`),
+   rode as migrations `supabase/migrations/001` a `008` (na ordem).
 3. Copie `.env.example` para `.env` e preencha `VITE_SUPABASE_URL` e
    `VITE_SUPABASE_ANON_KEY` (**só a anon key**).
 4. Crie o usuário admin e rode `select public.admin_set_role('<uuid>', 'admin');`
-   no SQL Editor (o `uuid` aparece em Authentication → Users).
+   no SQL Editor (o `uuid` aparece em Authentication → Users) — ou dispare o
+   workflow de migração com o `admin_uuid` (ele confirma o e-mail e promove).
 5. Para o cartão online, publique as Edge Functions e configure os
    segredos do Mercado Pago no Vault (guia completo em
    `supabase/README.md` — seção "Mercado Pago").
@@ -168,14 +189,26 @@ src/
   views/      telas: Home, Categoria, Comércio, Ofertas, Favoritos, Carrinho,
               Pedidos, Comerciante, Painel, Admin, Conta, Privacidade
   components/ UI + ícones SVG (sem emoji, sem fonte de ícones)
+  utils/      som-notificacao (Web Audio API — som de notificações)
 supabase/
   migrations/001_init.sql            RLS + funções (place_order, audit, contadores)
   migrations/002_perfil_mercadopago.sql  perfil (telefone/endereço) + Mercado Pago
               + taxa de entrega + categorias base (10)
+  migrations/003_tracking_notificacoes_entregas.sql  tracking, notificações,
+              entregas híbridas, idempotência, cidade
+  migrations/004_assinatura_servicos_suporte.sql  GRANTs, produtos/serviços,
+              agendamentos, assinatura R$ 29, ajuda/suporte, +10 categorias
+  migrations/005_rastreamento_gps.sql  posição do motoboy (só na entrega ativa)
+  migrations/006_chat_pedido.sql  chat do pedido (cliente ↔ comerciante)
+  migrations/007_reclamacoes_cupons.sql  reclamações, cupons, devolução consensual
+  migrations/008_promocoes.sql  promoções + place_order com promoção e cupom
   functions/create-mp-preference/     checkout do Mercado Pago (Edge Function)
   functions/mp-webhook/               confirmação do pagamento (Edge Function)
+  functions/create-mp-subscription/   assinatura mensal (Edge Function)
+  functions/mp-subscription-webhook/  confirmação da assinatura (Edge Function)
 docs/
-  architecture.md  ·  THREAT-MODEL.md
+  arquitetura.md · regras-de-negocio.md · seguranca.md · fluxos.md ·
+  custo-zero.md · escala.md
 ```
 
 ## Lançamento (o app nasce vazio)

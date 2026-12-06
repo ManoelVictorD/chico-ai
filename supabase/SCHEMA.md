@@ -39,6 +39,17 @@ erDiagram
     products ||--o{ appointments : "é o serviço"
     deliveries ||--|| courier_locations : "posição ao vivo"
     couriers ||--o{ courier_locations : "envia"
+    orders ||--o{ order_messages : "chat do pedido"
+    orders ||--o{ complaints : "reclamação"
+    businesses ||--o{ complaints : "recebe"
+    profiles ||--o{ complaints : "abre (cliente)"
+    complaints ||--o{ complaint_events : "histórico"
+    complaints ||--o{ coupons : "gera (cupom)"
+    profiles ||--o{ coupons : "tem (cliente)"
+    businesses ||--o{ coupons : "emite"
+    products ||--o{ promotions : "em promoção"
+    businesses ||--o{ promotions : "cria"
+    orders ||--o{ coupons : "usa (cupom)"
 ```
 
 > O app é a plataforma de TODOS os comércios da cidade (não só alimentação):
@@ -47,7 +58,12 @@ erDiagram
 > entrega) e SERVIÇOS (com duração e agendamento). A monetização é a
 > assinatura mensal de R$ 29 (cobrança automática, Mercado Pago Assinaturas).
 > O rastreamento GPS é ao vivo durante a entrega (posição vinculada à
-> entrega, apagada quando termina — LGPD).
+> entrega, apagada quando termina — LGPD). O chat do pedido (cliente ↔
+> comerciante) e o WhatsApp são os dois canais de comunicação. As reclamações
+> são resolvidas pelo comerciante (opções pré-definidas por categoria) ou pelo
+> padrão automático em 2h — nunca pelo Manoel. A resolução é cupom/crédito/
+> reenvio/cancelamento sem cobrança — nunca dinheiro sem consentimento
+> (com os dois consentimentos, a devolução do valor do item é obrigatória).
 >
 > Design system: cores da bandeira de Francisco Dumont (tokens em
 > `src/design-tokens.css` — azul #007BC1, verde #00913C, branco #FFFFFF,
@@ -101,6 +117,11 @@ erDiagram
 | `help_articles` | Central de ajuda / FAQ (título, conteúdo, categoria, ordem, ativo). 5 artigos iniciais (como pedir, como pagar, entrega/retirada, cadastrar comércio, assinatura). | Leitura pública (ativos); escrita só admin. |
 | `support_tickets` | Canal de suporte: assunto, mensagem, canal (`app`/`whatsapp`/`email`), status (`aberto`→`em_atendimento`→`resolvido`/`fechado`), `atendido_por` (`humano` hoje; `agente_ia` no futuro) e `agente_id` (o agente que atendeu, quando houver um time de agentes). | O usuário (os seus) e o admin. Resposta só admin. |
 | `courier_locations` | Posição AO VIVO do entregador: 1 linha por entrega (a posição atual — não é histórico de trajeto), latitude/longitude, precisão, velocidade, timestamp. Só existe durante a entrega ativa; é apagada quando a entrega termina (trigger). | Só quem está na entrega (cliente, comerciante, motoboy, admin). Nunca pública. |
+| `order_messages` | Chat do pedido (cliente ↔ comerciante): remetente, destinatário, conteúdo (só texto, v1), `lido`, timestamp. Append-only (só `lido` pode mudar, pelo destinatário). Notifica o destinatário (`nova_mensagem`). | Só as partes do pedido + admin. |
+| `complaints` | Reclamação do pedido: categoria, descrição, foto, item, status (`aberta`/`em_analise`/`aguardando_consentimento`/`resolvida`/`reaberta`), `status_anterior`, reaberturas (máx. 1), prazo de resposta (2h), resolução (opção + quem resolveu), cupom gerado, devolução consensual (valor, forma, status, os dois consentimentos). | Cliente, comerciante e admin. Escrita só pelas funções (não direto). |
+| `complaint_events` | Linha do tempo da reclamação (aberta, em_analise, resolvida, reaberta, padrao_aplicado, consentimento_*, devolucao_executada). Append-only. | Quem pode ler a reclamação. |
+| `coupons` | Cupom de desconto: código único, cliente, comércio (NULL = qualquer um), tipo (`percentual`/`fixo`), valor, validade (30 dias), status (`ativo`/`usado`/`expirado`/`cancelado`), pedido/reclamação de origem. Uso único, validado no servidor. | O cliente (os seus), o comerciante (os que emitiu), admin. Escrita só pelas funções. |
+| `promotions` | Promoção de um produto/serviço: tipo (`percentual`/`preco_fixo`), valor, início/fim, limite (quantidade), `usados`, ativo. Expiração automática (a vigência é avaliada no momento do pedido). | Leitura pública (de comércios ativos); escrita só o dono/admin. |
 
 ### Storage
 
@@ -229,7 +250,7 @@ na autorização — é o caminho implementado).
 ```
 
 ## Realtime (publicação `supabase_realtime`)
-`orders`, `order_status_history`, `notifications`, `deliveries`, `appointments`, `support_tickets`, `courier_locations` (7 tabelas) — com
+`orders`, `order_status_history`, `notifications`, `deliveries`, `appointments`, `support_tickets`, `courier_locations`, `order_messages`, `complaints`, `coupons`, `promotions` (11 tabelas) — com
 `REPLICA IDENTITY FULL` (o Realtime avalia o RLS em UPDATE/DELETE).
 O app assina e vê cada mudança na hora (tracking + notificações in-app + agendamentos + tickets + posição do entregador).
 
@@ -241,6 +262,9 @@ O app assina e vê cada mudança na hora (tracking + notificações in-app + age
 | `003_tracking_notificacoes_entregas.sql` | Idempotência, histórico, notificações, entregadores/entregas (híbrido), cidade, assinatura, Realtime. |
 | `004_assinatura_servicos_suporte.sql` | GRANTs (correção crítica), produtos/serviços, agendamentos, assinatura (R$ 29), ajuda/suporte, +10 categorias. |
 | `005_rastreamento_gps.sql` | Posição ao vivo do entregador (só durante a entrega ativa, apagada ao fim), RLS, Realtime. |
+| `006_chat_pedido.sql` | Chat do pedido (cliente ↔ comerciante, só texto, v1), RLS, notificação de mensagem nova, Realtime. |
+| `007_reclamacoes_cupons.sql` | Reclamações (opções por categoria, comerciante decide, padrão automático em 2h, reabertura 1×), cupons (uso único, validado no servidor), devolução consensual (os dois consentimentos, obrigatória), estados `em_disputa`/`problema_na_entrega`. |
+| `008_promocoes.sql` | Promoções (%, preço fixo, vigência, limite, expiração automática), `preco_vigente`, `place_order` v4 (promoção + cupom no total). |
 
 Aplicação: workflow manual `.github/workflows/migrate-supabase.yml`
 (`Actions → Migrar Supabase → Run workflow`) ou SQL Editor do painel.

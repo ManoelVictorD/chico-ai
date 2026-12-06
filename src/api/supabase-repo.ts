@@ -9,7 +9,7 @@ import { getSupabase } from '../lib/supabase';
 import { buildPixPayload } from '../lib/pix';
 import { isOpenNow } from '../lib/hours';
 import { searchBusinesses } from '../lib/search';
-import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type MerchantRegistration, type Offer, type Order, type OrderStatus, type Product } from '../lib/types';
+import { CATEGORIES, type Business, type BusinessEvent, type CategoryRecord, type Complaint, type ComplaintCategory, type ComplaintEvent, type ComplaintResolutionOption, type Coupon, type MerchantRegistration, type Offer, type Order, type OrderMessage, type OrderStatus, type Product, type Promotion } from '../lib/types';
 import { formatPhoneE164, merchantRegistrationSchema, offerSchema, productSchema, type MerchantRegistrationInput, type OfferInput, type ProductInput as ProductValidationInput } from './validation';
 import type { DirectoryRepository, PlaceOrderInput, PlaceOrderResult, ProductInput } from './repository';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -120,9 +120,75 @@ function toOrder(row: Record<string, unknown>): Order {
     mp_init_point: (row.mp_init_point as string | null) ?? null,
     mp_payment_id: (row.mp_payment_id as string | null) ?? null,
     mp_status: (row.mp_status as string | null) ?? null,
+    cupom_codigo: (row.cupom_codigo as string | null) ?? null,
+    desconto_centavos: (row.desconto_centavos as number) ?? 0,
     status: row.status as Order['status'],
     criado_em: row.created_at as string,
     atualizado_em: row.updated_at as string,
+  };
+}
+
+function toComplaint(row: Record<string, unknown>): Complaint {
+  return {
+    id: row.id as string,
+    order_id: row.order_id as string,
+    business_id: row.business_id as string,
+    customer_id: row.customer_id as string,
+    categoria: row.categoria as Complaint['categoria'],
+    descricao: row.descricao as string,
+    foto_url: (row.foto_url as string | null) ?? null,
+    item_id: (row.item_id as string | null) ?? null,
+    status: row.status as Complaint['status'],
+    status_anterior: (row.status_anterior as string | null) ?? null,
+    reaberturas: (row.reaberturas as number) ?? 0,
+    prazo_resposta_ate: row.prazo_resposta_ate as string,
+    resolucao_opcao: (row.resolucao_opcao as Complaint['resolucao_opcao']) ?? null,
+    resolucao_mensagem: (row.resolucao_mensagem as string | null) ?? null,
+    resolucao_por: (row.resolucao_por as Complaint['resolucao_por']) ?? null,
+    resolved_at: (row.resolved_at as string | null) ?? null,
+    cupom_id: (row.cupom_id as string | null) ?? null,
+    consentimento_comerciante: Boolean(row.consentimento_comerciante),
+    consentimento_cliente: Boolean(row.consentimento_cliente),
+    devolucao_valor_centavos: (row.devolucao_valor_centavos as number | null) ?? null,
+    devolucao_forma: (row.devolucao_forma as Complaint['devolucao_forma']) ?? null,
+    devolucao_status: row.devolucao_status as Complaint['devolucao_status'],
+    devolucao_executada_em: (row.devolucao_executada_em as string | null) ?? null,
+    criado_em: row.created_at as string,
+  };
+}
+
+function toCoupon(row: Record<string, unknown>): Coupon {
+  return {
+    id: row.id as string,
+    codigo: row.codigo as string,
+    customer_id: row.customer_id as string,
+    business_id: (row.business_id as string | null) ?? null,
+    tipo: row.tipo as Coupon['tipo'],
+    valor_percentual: (row.valor_percentual as number | null) ?? null,
+    valor_centavos: (row.valor_centavos as number | null) ?? null,
+    validade: row.validade as string,
+    status: row.status as Coupon['status'],
+    usado_em: (row.usado_em as string | null) ?? null,
+    order_id_origem: (row.order_id_origem as string | null) ?? null,
+    complaint_id: (row.complaint_id as string | null) ?? null,
+    criado_em: row.created_at as string,
+  };
+}
+
+function toPromotion(row: Record<string, unknown>): Promotion {
+  return {
+    id: row.id as string,
+    product_id: row.product_id as string,
+    business_id: row.business_id as string,
+    tipo: row.tipo as Promotion['tipo'],
+    desconto_percentual: (row.desconto_percentual as number | null) ?? null,
+    preco_promocional_centavos: (row.preco_promocional_centavos as number | null) ?? null,
+    data_inicio: row.data_inicio as string,
+    data_fim: row.data_fim as string,
+    limite: (row.limite as number | null) ?? null,
+    usados: (row.usados as number) ?? 0,
+    ativo: Boolean(row.ativo),
+    criado_em: row.created_at as string,
   };
 }
 
@@ -347,6 +413,7 @@ export class SupabaseRepository implements DirectoryRepository {
       p_observacao: input.observacao,
       p_pix_copia_cola: null,
       p_retirada: input.retirada ?? false,
+      p_cupom_codigo: input.cupomCodigo ?? null,
     });
     if (error) throw new Error(`Falha ao enviar pedido: ${error.message}`);
     const orderId = data as string;
@@ -401,6 +468,250 @@ export class SupabaseRepository implements DirectoryRepository {
       .update({ status, updated_at: new Date().toISOString() })
       .eq('id', orderId);
     if (error) throw new Error(`Falha ao atualizar pedido: ${error.message}`);
+  }
+
+  // ============ Chat do pedido (cliente ↔ comerciante) ============
+  // Decisão do Manoel (~14:51): chat dentro do app AGORA, lado a lado com o
+  // WhatsApp. Só texto (v1), vinculado ao pedido, tempo real via Realtime.
+  // O RLS + o trigger validate_order_message garantem que só as partes do
+  // pedido veem/enviam. O WhatsApp (waLinkPedido, em lib/contacts.ts) é a
+  // alternativa imediata — dois canais reduzem o risco.
+
+  async listOrderMessages(orderId: string): Promise<OrderMessage[]> {
+    const { data, error } = await this.client()
+      .from('order_messages')
+      .select('*')
+      .eq('order_id', orderId)
+      .order('criado_em', { ascending: true });
+    if (error) throw new Error(`Falha ao listar mensagens: ${error.message}`);
+    return (data ?? []).map((r) => ({
+      id: r.id as number,
+      order_id: r.order_id as string,
+      sender_id: r.sender_id as string,
+      receiver_id: r.receiver_id as string,
+      conteudo: r.conteudo as string,
+      lido: r.lido as boolean,
+      criado_em: r.criado_em as string,
+    }));
+  }
+
+  async sendOrderMessage(orderId: string, receiverId: string, conteudo: string): Promise<OrderMessage> {
+    const { data: session } = await this.client().auth.getSession();
+    const senderId = session.session?.user?.id;
+    if (!senderId) throw new Error('Entre com sua conta para enviar mensagem.');
+    const texto = conteudo.trim();
+    if (texto.length < 1 || texto.length > 2000) throw new Error('A mensagem precisa ter de 1 a 2000 caracteres.');
+    const { data, error } = await this.client()
+      .from('order_messages')
+      .insert({ order_id: orderId, sender_id: senderId, receiver_id: receiverId, conteudo: texto })
+      .select()
+      .single();
+    if (error || !data) throw new Error(`Falha ao enviar mensagem: ${error?.message ?? 'sem retorno'}`);
+    return {
+      id: data.id as number,
+      order_id: data.order_id as string,
+      sender_id: data.sender_id as string,
+      receiver_id: data.receiver_id as string,
+      conteudo: data.conteudo as string,
+      lido: data.lido as boolean,
+      criado_em: data.criado_em as string,
+    };
+  }
+
+  async markMessagesAsRead(orderId: string): Promise<void> {
+    const { data: session } = await this.client().auth.getSession();
+    const userId = session.session?.user?.id;
+    if (!userId) return;
+    const { error } = await this.client()
+      .from('order_messages')
+      .update({ lido: true })
+      .eq('order_id', orderId)
+      .eq('receiver_id', userId)
+      .eq('lido', false);
+    if (error) throw new Error(`Falha ao marcar mensagens como lidas: ${error.message}`);
+  }
+
+  // ============ Reclamações (o comerciante decide; o padrão é a exceção) ============
+  // Decisões do Manoel (~14:53–14:57): o cliente abre a reclamação; o
+  // COMERCIANTE decide na maioria dos casos (escolhe entre as opções
+  // pré-definidas da categoria); se ele não responder em 2h, o app aplica a
+  // opção padrão (a mais favorável ao cliente). O Manoel NUNCA media. A
+  // resolução é cupom/crédito/reenvio/cancelamento sem cobrança — NUNCA
+  // reembolso em dinheiro sem consentimento. Com consentimento dos dois, a
+  // devolução do valor do item é OBRIGATÓRIA (o cliente confirma).
+
+  async openComplaint(orderId: string, categoria: ComplaintCategory, descricao: string, fotoUrl?: string | null, itemId?: string | null): Promise<string> {
+    const { data, error } = await this.client().rpc('open_complaint', {
+      p_order_id: orderId,
+      p_categoria: categoria,
+      p_descricao: descricao,
+      p_foto_url: fotoUrl ?? null,
+      p_item_id: itemId ?? null,
+    });
+    if (error) throw new Error(`Falha ao abrir reclamação: ${error.message}`);
+    return data as string;
+  }
+
+  async resolveComplaint(complaintId: string, opcao: ComplaintResolutionOption, mensagem?: string | null, valorCentavos?: number | null): Promise<void> {
+    const { error } = await this.client().rpc('resolve_complaint', {
+      p_complaint_id: complaintId,
+      p_opcao: opcao,
+      p_mensagem: mensagem ?? null,
+      p_valor_centavos: valorCentavos ?? null,
+    });
+    if (error) throw new Error(`Falha ao resolver reclamação: ${error.message}`);
+  }
+
+  async confirmComplaintRefund(complaintId: string): Promise<void> {
+    const { error } = await this.client().rpc('confirm_complaint_refund', { p_complaint_id: complaintId });
+    if (error) throw new Error(`Falha ao confirmar a devolução: ${error.message}`);
+  }
+
+  async rejectComplaintRefund(complaintId: string): Promise<void> {
+    const { error } = await this.client().rpc('reject_complaint_refund', { p_complaint_id: complaintId });
+    if (error) throw new Error(`Falha ao rejeitar a devolução: ${error.message}`);
+  }
+
+  async reopenComplaint(complaintId: string, comentario?: string | null): Promise<void> {
+    const { error } = await this.client().rpc('reopen_complaint', {
+      p_complaint_id: complaintId,
+      p_comentario: comentario ?? null,
+    });
+    if (error) throw new Error(`Falha ao reabrir reclamação: ${error.message}`);
+  }
+
+  async confirmRefundSent(complaintId: string, comprovante?: string | null): Promise<void> {
+    const { error } = await this.client().rpc('confirm_refund_sent', {
+      p_complaint_id: complaintId,
+      p_comprovante: comprovante ?? null,
+    });
+    if (error) throw new Error(`Falha ao confirmar a devolução: ${error.message}`);
+  }
+
+  async listMyComplaints(): Promise<Complaint[]> {
+    const { data, error } = await this.client()
+      .from('complaints')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar reclamações: ${error.message}`);
+    return (data ?? []).map((r) => toComplaint(r as Record<string, unknown>));
+  }
+
+  async listComplaintsOfBusiness(businessId: string): Promise<Complaint[]> {
+    const { data, error } = await this.client()
+      .from('complaints')
+      .select('*')
+      .eq('business_id', businessId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar reclamações: ${error.message}`);
+    return (data ?? []).map((r) => toComplaint(r as Record<string, unknown>));
+  }
+
+  async listComplaintEvents(complaintId: string): Promise<ComplaintEvent[]> {
+    const { data, error } = await this.client()
+      .from('complaint_events')
+      .select('*')
+      .eq('complaint_id', complaintId)
+      .order('criado_em', { ascending: true });
+    if (error) throw new Error(`Falha ao listar o histórico da reclamação: ${error.message}`);
+    return (data ?? []).map((r) => ({
+      id: r.id as number,
+      complaint_id: r.complaint_id as string,
+      evento: r.evento as string,
+      ator: (r.ator as string | null) ?? null,
+      detalhe: (r.detalhe as string | null) ?? null,
+      criado_em: r.criado_em as string,
+    }));
+  }
+
+  // ============ Cupons (desconto — nunca retira dinheiro de ninguém) ============
+
+  async listMyCoupons(): Promise<Coupon[]> {
+    const { data, error } = await this.client()
+      .from('coupons')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar cupons: ${error.message}`);
+    return (data ?? []).map((r) => toCoupon(r as Record<string, unknown>));
+  }
+
+  async listCouponsOfBusiness(businessId: string): Promise<Coupon[]> {
+    const { data, error } = await this.client()
+      .from('coupons')
+      .select('*')
+      .eq('business_id', businessId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Falha ao listar cupons: ${error.message}`);
+    return (data ?? []).map((r) => toCoupon(r as Record<string, unknown>));
+  }
+
+  // ============ Promoções ============
+
+  async listPromotionsOfBusiness(businessId: string): Promise<Promotion[]> {
+    const { data, error } = await this.client()
+      .from('promotions')
+      .select('*')
+      .eq('business_id', businessId)
+      .order('data_inicio', { ascending: false });
+    if (error) throw new Error(`Falha ao listar promoções: ${error.message}`);
+    return (data ?? []).map((r) => toPromotion(r as Record<string, unknown>));
+  }
+
+  async listActivePromotionsOfProduct(productId: string): Promise<Promotion[]> {
+    const now = new Date().toISOString();
+    const { data, error } = await this.client()
+      .from('promotions')
+      .select('*')
+      .eq('product_id', productId)
+      .eq('ativo', true)
+      .lte('data_inicio', now)
+      .gt('data_fim', now)
+      .order('data_inicio', { ascending: false });
+    if (error) throw new Error(`Falha ao listar promoções: ${error.message}`);
+    return (data ?? []).map((r) => toPromotion(r as Record<string, unknown>));
+  }
+
+  async addPromotion(businessId: string, input: {
+    productId: string;
+    tipo: 'percentual' | 'preco_fixo';
+    descontoPercentual?: number | null;
+    precoPromocionalCentavos?: number | null;
+    dataInicio: string;
+    dataFim: string;
+    limite?: number | null;
+  }): Promise<Promotion> {
+    const id = `PRM-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const { data, error } = await this.client()
+      .from('promotions')
+      .insert({
+        id,
+        product_id: input.productId,
+        business_id: businessId,
+        tipo: input.tipo,
+        desconto_percentual: input.descontoPercentual ?? null,
+        preco_promocional_centavos: input.precoPromocionalCentavos ?? null,
+        data_inicio: input.dataInicio,
+        data_fim: input.dataFim,
+        limite: input.limite ?? null,
+        ativo: true,
+      })
+      .select()
+      .single();
+    if (error || !data) throw new Error(`Falha ao criar promoção: ${error?.message ?? 'sem retorno'}`);
+    return toPromotion(data as Record<string, unknown>);
+  }
+
+  async setPromotionActive(promotionId: string, ativo: boolean): Promise<void> {
+    const { error } = await this.client()
+      .from('promotions')
+      .update({ ativo, updated_at: new Date().toISOString() })
+      .eq('id', promotionId);
+    if (error) throw new Error(`Falha ao ${ativo ? 'ativar' : 'desativar'} promoção: ${error.message}`);
+  }
+
+  async deletePromotion(promotionId: string): Promise<void> {
+    const { error } = await this.client().from('promotions').delete().eq('id', promotionId);
+    if (error) throw new Error(`Falha ao excluir promoção: ${error.message}`);
   }
 
   async listFavorites(): Promise<Business[]> {

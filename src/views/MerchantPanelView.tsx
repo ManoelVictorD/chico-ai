@@ -306,6 +306,10 @@ function OrderList({
     a_caminho: 'entregue',
     entregue: null,
     cancelado: null,
+    // Em disputa / problema na entrega: o pedido não avança pelo fluxo normal
+    // — primeiro resolve-se a reclamação (o comerciante decide) ou o problema.
+    em_disputa: null,
+    problema_na_entrega: null,
   };
   if (orders.length === 0) {
     return (

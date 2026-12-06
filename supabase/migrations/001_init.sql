@@ -75,11 +75,13 @@ create table if not exists public.profiles (
 alter table public.profiles enable row level security;
 
 -- Ler o próprio perfil; admin lê todos.
+drop policy if exists "profiles_select_own_or_admin" on public.profiles;
 create policy "profiles_select_own_or_admin"
   on public.profiles for select
   using (id = auth.uid() or public.is_admin());
 
 -- Atualizar só o próprio nome (o papel é protegido por trigger, abaixo).
+drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own"
   on public.profiles for update
   using (id = auth.uid())
@@ -158,10 +160,12 @@ create table if not exists public.app_config (
 
 alter table public.app_config enable row level security;
 
+drop policy if exists "app_config_select_all" on public.app_config;
 create policy "app_config_select_all"
   on public.app_config for select
   using (true);
 
+drop policy if exists "app_config_write_admin" on public.app_config;
 create policy "app_config_write_admin"
   on public.app_config for all
   using (public.is_admin())
@@ -183,10 +187,12 @@ create table if not exists public.categories (
 
 alter table public.categories enable row level security;
 
+drop policy if exists "categories_select_all" on public.categories;
 create policy "categories_select_all"
   on public.categories for select
   using (true);
 
+drop policy if exists "categories_write_admin" on public.categories;
 create policy "categories_write_admin"
   on public.categories for all
   using (public.is_admin())
@@ -238,6 +244,7 @@ alter table public.businesses enable row level security;
 
 -- Público (até anônimo) lê só comércios ATIVOS. Dono lê os seus (qualquer
 -- status). Admin lê tudo.
+drop policy if exists "businesses_select_public" on public.businesses;
 create policy "businesses_select_public"
   on public.businesses for select
   using (
@@ -248,6 +255,7 @@ create policy "businesses_select_public"
 
 -- Cadastrar: só autenticado, como dono de si, e SEMPRE 'pendente'
 -- (ninguém ativa o próprio comércio — só o admin).
+drop policy if exists "businesses_insert_merchant" on public.businesses;
 create policy "businesses_insert_merchant"
   on public.businesses for insert
   with check (
@@ -258,12 +266,14 @@ create policy "businesses_insert_merchant"
 
 -- Editar: dono edita os seus; admin edita qualquer um. Colunas protegidas
 -- (status/verificado/plano/owner) são travadas por trigger, abaixo.
+drop policy if exists "businesses_update_owner_or_admin" on public.businesses;
 create policy "businesses_update_owner_or_admin"
   on public.businesses for update
   using (owner_id = auth.uid() or public.is_admin())
   with check (owner_id = auth.uid() or public.is_admin());
 
 -- Deletar: só admin.
+drop policy if exists "businesses_delete_admin" on public.businesses;
 create policy "businesses_delete_admin"
   on public.businesses for delete
   using (public.is_admin());
@@ -314,6 +324,7 @@ create index if not exists products_business_idx on public.products (business_id
 alter table public.products enable row level security;
 
 -- Público lê produtos de comércios ativos (via join com businesses).
+drop policy if exists "products_select_public" on public.products;
 create policy "products_select_public"
   on public.products for select
   using (
@@ -326,6 +337,7 @@ create policy "products_select_public"
   );
 
 -- Escrever: só o dono do comércio ou admin.
+drop policy if exists "products_write_owner_or_admin" on public.products;
 create policy "products_write_owner_or_admin"
   on public.products for all
   using (public.is_business_owner(business_id) or public.is_admin())
@@ -347,6 +359,7 @@ create index if not exists offers_business_idx on public.offers (business_id);
 
 alter table public.offers enable row level security;
 
+drop policy if exists "offers_select_public" on public.offers;
 create policy "offers_select_public"
   on public.offers for select
   using (
@@ -359,6 +372,7 @@ create policy "offers_select_public"
     or public.is_admin()
   );
 
+drop policy if exists "offers_write_owner_or_admin" on public.offers;
 create policy "offers_write_owner_or_admin"
   on public.offers for all
   using (public.is_business_owner(business_id) or public.is_admin())
@@ -375,6 +389,7 @@ create table if not exists public.favorites (
 
 alter table public.favorites enable row level security;
 
+drop policy if exists "favorites_all_own" on public.favorites;
 create policy "favorites_all_own"
   on public.favorites for all
   using (user_id = auth.uid())
@@ -410,6 +425,7 @@ create index if not exists orders_customer_idx on public.orders (customer_id);
 alter table public.orders enable row level security;
 
 -- Ler: o cliente (seu pedido), o dono do comércio (seus pedidos), admin.
+drop policy if exists "orders_select_parties" on public.orders;
 create policy "orders_select_parties"
   on public.orders for select
   using (
@@ -419,6 +435,7 @@ create policy "orders_select_parties"
   );
 
 -- Atualizar status: só o dono do comércio ou admin (o cliente não muda status).
+drop policy if exists "orders_update_owner_or_admin" on public.orders;
 create policy "orders_update_owner_or_admin"
   on public.orders for update
   using (public.is_business_owner(business_id) or public.is_admin())
@@ -572,10 +589,12 @@ create table if not exists public.events (
 
 alter table public.events enable row level security;
 
+drop policy if exists "events_select_all" on public.events;
 create policy "events_select_all"
   on public.events for select
   using (true);
 
+drop policy if exists "events_write_admin" on public.events;
 create policy "events_write_admin"
   on public.events for all
   using (public.is_admin())
@@ -608,16 +627,19 @@ create table if not exists public.registrations (
 alter table public.registrations enable row level security;
 
 -- Cadastrar: autenticado, como dono de si.
+drop policy if exists "registrations_insert_own" on public.registrations;
 create policy "registrations_insert_own"
   on public.registrations for insert
   with check (auth.uid() is not null and owner_id = auth.uid());
 
 -- Ler: o próprio cadastro ou admin.
+drop policy if exists "registrations_select_own_or_admin" on public.registrations;
 create policy "registrations_select_own_or_admin"
   on public.registrations for select
   using (owner_id = auth.uid() or public.is_admin());
 
 -- Mudar status: só admin.
+drop policy if exists "registrations_update_admin" on public.registrations;
 create policy "registrations_update_admin"
   on public.registrations for update
   using (public.is_admin())
@@ -641,6 +663,7 @@ create table if not exists public.audit_log (
 
 alter table public.audit_log enable row level security;
 
+drop policy if exists "audit_log_select_admin" on public.audit_log;
 create policy "audit_log_select_admin"
   on public.audit_log for select
   using (public.is_admin());

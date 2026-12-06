@@ -138,10 +138,22 @@ export interface OrderItem {
   nome: string;
   /** Preço unitário em centavos no momento do pedido (congelado). */
   preco_centavos: number;
+  /** Preço original (antes da promoção) — quando houve promoção. */
+  preco_original_centavos?: number | null;
+  /** Id da promoção aplicada ao item (quando houve). */
+  promocao_id?: string | null;
   quantidade: number;
 }
 
-export type OrderStatus = 'enviado' | 'confirmado' | 'preparando' | 'a_caminho' | 'entregue' | 'cancelado';
+export type OrderStatus =
+  | 'enviado'
+  | 'confirmado'
+  | 'preparando'
+  | 'a_caminho'
+  | 'entregue'
+  | 'cancelado'
+  | 'em_disputa'
+  | 'problema_na_entrega';
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   enviado: 'Enviado ao comércio',
@@ -150,6 +162,8 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   a_caminho: 'A caminho',
   entregue: 'Entregue',
   cancelado: 'Cancelado',
+  em_disputa: 'Em disputa (reclamação aberta)',
+  problema_na_entrega: 'Problema na entrega',
 };
 
 /** Pedido do morador ao comércio. O pedido chega ao comerciante pelo painel
@@ -182,9 +196,140 @@ export interface Order {
   mp_payment_id: string | null;
   /** Mercado Pago: status do pagamento (approved/pending/rejected…). */
   mp_status: string | null;
+  /** Cupom aplicado ao pedido (código) — quando houve desconto. */
+  cupom_codigo?: string | null;
+  /** Desconto do cupom em centavos (0 quando não houve cupom). */
+  desconto_centavos?: number;
   status: OrderStatus;
   criado_em: string;
   atualizado_em: string;
+}
+
+/** Mensagem do chat do pedido (cliente ↔ comerciante). Só texto (v1). */
+export interface OrderMessage {
+  id: number;
+  order_id: string;
+  sender_id: string;
+  receiver_id: string;
+  conteudo: string;
+  lido: boolean;
+  criado_em: string;
+}
+
+export type ComplaintCategory =
+  | 'item_errado'
+  | 'item_faltando'
+  | 'atraso'
+  | 'qualidade'
+  | 'cancelamento'
+  | 'pagamento'
+  | 'endereco'
+  | 'outro';
+
+export const COMPLAINT_CATEGORY_LABELS: Record<ComplaintCategory, string> = {
+  item_errado: 'Item errado',
+  item_faltando: 'Item faltando',
+  atraso: 'Atraso na entrega',
+  qualidade: 'Qualidade ruim',
+  cancelamento: 'Pedido cancelado',
+  pagamento: 'Problema no pagamento',
+  endereco: 'Endereço errado',
+  outro: 'Outro',
+};
+
+/** Opção de resolução de uma reclamação (pré-definida por categoria). */
+export type ComplaintResolutionOption =
+  | 'devolver_valor'
+  | 'cupom_desconto'
+  | 'credito'
+  | 'reenviar_item'
+  | 'cancelar_sem_cobranca';
+
+export const COMPLAINT_RESOLUTION_LABELS: Record<ComplaintResolutionOption, string> = {
+  devolver_valor: 'Devolver o valor do item (com consentimento dos dois)',
+  cupom_desconto: 'Cupom de desconto',
+  credito: 'Crédito no app (para o próximo pedido)',
+  reenviar_item: 'Reenviar o item',
+  cancelar_sem_cobranca: 'Cancelar sem cobrança',
+};
+
+export type ComplaintStatus =
+  | 'aberta'
+  | 'em_analise'
+  | 'aguardando_consentimento'
+  | 'resolvida'
+  | 'reaberta';
+
+/** Reclamação de um pedido. O comerciante decide (regra); o padrão automático
+ *  por prazo (2h) é só a rede de segurança. O Manoel nunca media. */
+export interface Complaint {
+  id: string;
+  order_id: string;
+  business_id: string;
+  customer_id: string;
+  categoria: ComplaintCategory;
+  descricao: string;
+  foto_url: string | null;
+  item_id: string | null;
+  status: ComplaintStatus;
+  status_anterior: string | null;
+  reaberturas: number;
+  prazo_resposta_ate: string;
+  resolucao_opcao: ComplaintResolutionOption | null;
+  resolucao_mensagem: string | null;
+  resolucao_por: 'comerciante' | 'padrao' | null;
+  resolved_at: string | null;
+  cupom_id: string | null;
+  consentimento_comerciante: boolean;
+  consentimento_cliente: boolean;
+  devolucao_valor_centavos: number | null;
+  devolucao_forma: 'mp_estorno' | 'pix' | null;
+  devolucao_status: 'nao_aplica' | 'pendente' | 'executada';
+  devolucao_executada_em: string | null;
+  criado_em: string;
+}
+
+export interface ComplaintEvent {
+  id: number;
+  complaint_id: string;
+  evento: string;
+  ator: string | null;
+  detalhe: string | null;
+  criado_em: string;
+}
+
+/** Cupom de desconto. NÃO retira dinheiro de ninguém — é um desconto no
+ *  próximo pedido (o comerciante abre mão de parte da margem futura). */
+export interface Coupon {
+  id: string;
+  codigo: string;
+  customer_id: string;
+  business_id: string | null;
+  tipo: 'percentual' | 'fixo';
+  valor_percentual: number | null;
+  valor_centavos: number | null;
+  validade: string;
+  status: 'ativo' | 'usado' | 'expirado' | 'cancelado';
+  usado_em: string | null;
+  order_id_origem: string | null;
+  complaint_id: string | null;
+  criado_em: string;
+}
+
+/** Promoção de um produto/serviço do catálogo. */
+export interface Promotion {
+  id: string;
+  product_id: string;
+  business_id: string;
+  tipo: 'percentual' | 'preco_fixo';
+  desconto_percentual: number | null;
+  preco_promocional_centavos: number | null;
+  data_inicio: string;
+  data_fim: string;
+  limite: number | null;
+  usados: number;
+  ativo: boolean;
+  criado_em: string;
 }
 
 /** Item do carrinho (só no aparelho, sem conta). */

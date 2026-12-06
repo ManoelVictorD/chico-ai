@@ -76,6 +76,7 @@ alter table public.businesses
   add column if not exists mp_webhook_secret_vault_id uuid;
 
 -- CNPJ opcional: quando informado, são 14 dígitos.
+alter table public.businesses drop constraint if exists businesses_cnpj_formato;
 alter table public.businesses
   add constraint businesses_cnpj_formato
     check (cnpj is null or cnpj ~ '^\d{14}$');

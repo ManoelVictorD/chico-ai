@@ -77,6 +77,7 @@ create index if not exists order_status_history_order_idx
 alter table public.order_status_history enable row level security;
 
 -- Ler: o cliente do pedido, o dono do comércio, o entregador da entrega, admin.
+drop policy if exists "order_status_history_select_parties" on public.order_status_history;
 create policy "order_status_history_select_parties"
   on public.order_status_history for select
   using (
@@ -120,17 +121,20 @@ create index if not exists notifications_order_idx
 alter table public.notifications enable row level security;
 
 -- Ler: só as próprias notificações (ou admin).
+drop policy if exists "notifications_select_own_or_admin" on public.notifications;
 create policy "notifications_select_own_or_admin"
   on public.notifications for select
   using (user_id = auth.uid() or public.is_admin());
 
 -- Marcar como lida: só o dono (o trigger abaixo trava as outras colunas).
+drop policy if exists "notifications_update_own" on public.notifications;
 create policy "notifications_update_own"
   on public.notifications for update
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
 -- Apagar: só o dono ou admin.
+drop policy if exists "notifications_delete_own_or_admin" on public.notifications;
 create policy "notifications_delete_own_or_admin"
   on public.notifications for delete
   using (user_id = auth.uid() or public.is_admin());
@@ -199,6 +203,7 @@ create index if not exists couriers_user_idx on public.couriers (user_id);
 alter table public.couriers enable row level security;
 
 -- Ler: o próprio entregador, o comerciante (os seus), admin.
+drop policy if exists "couriers_select_own_or_merchant_or_admin" on public.couriers;
 create policy "couriers_select_own_or_merchant_or_admin"
   on public.couriers for select
   using (
@@ -209,6 +214,7 @@ create policy "couriers_select_own_or_merchant_or_admin"
 
 -- Cadastrar: autenticado, como dono de si, e SEMPRE 'pendente'
 -- (ninguém se aprova — só o admin).
+drop policy if exists "couriers_insert_own" on public.couriers;
 create policy "couriers_insert_own"
   on public.couriers for insert
   with check (
@@ -219,12 +225,14 @@ create policy "couriers_insert_own"
 
 -- Editar: o próprio entregador edita os seus dados; admin edita qualquer um.
 -- Colunas protegidas (status/business_id/user_id) são travadas por trigger.
+drop policy if exists "couriers_update_own_or_admin" on public.couriers;
 create policy "couriers_update_own_or_admin"
   on public.couriers for update
   using (user_id = auth.uid() or public.is_admin())
   with check (user_id = auth.uid() or public.is_admin());
 
 -- Deletar: só admin.
+drop policy if exists "couriers_delete_admin" on public.couriers;
 create policy "couriers_delete_admin"
   on public.couriers for delete
   using (public.is_admin());
@@ -285,6 +293,7 @@ create index if not exists deliveries_status_idx on public.deliveries (status);
 alter table public.deliveries enable row level security;
 
 -- Ler: o entregador da entrega, o comerciante, o cliente do pedido, admin.
+drop policy if exists "deliveries_select_parties" on public.deliveries;
 create policy "deliveries_select_parties"
   on public.deliveries for select
   using (
@@ -297,12 +306,14 @@ create policy "deliveries_select_parties"
 -- Criar: o dono do comércio (ou admin). O vínculo courier↔comércio é
 -- validado pelo trigger abaixo (entregador próprio tem que ser do comércio;
 -- pool nasce sem entregador, até alguém aceitar).
+drop policy if exists "deliveries_insert_owner_or_admin" on public.deliveries;
 create policy "deliveries_insert_owner_or_admin"
   on public.deliveries for insert
   with check (public.is_business_owner(business_id) or public.is_admin());
 
 -- Atualizar status: o entregador da entrega, o comerciante, admin.
 -- As transições válidas são travadas pelo trigger (§8).
+drop policy if exists "deliveries_update_parties" on public.deliveries;
 create policy "deliveries_update_parties"
   on public.deliveries for update
   using (
@@ -317,6 +328,7 @@ create policy "deliveries_update_parties"
   );
 
 -- Deletar: só admin.
+drop policy if exists "deliveries_delete_admin" on public.deliveries;
 create policy "deliveries_delete_admin"
   on public.deliveries for delete
   using (public.is_admin());

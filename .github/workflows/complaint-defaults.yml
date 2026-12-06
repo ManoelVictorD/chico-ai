@@ -1,0 +1,50 @@
+# Padrão automático das reclamações (1×/hora).
+#
+# POR QUE ESTE WORKFLOW EXISTE: se o comerciante não responder a uma
+# reclamação em 2 HORAS, o app aplica AUTOMATICAMENTE a opção padrão daquela
+# categoria (a mais favorável ao cliente). É a EXCEÇÃO (o comerciante decide
+# na maioria dos casos) — existe para nenhuma reclamação ficar sem resolução
+# e o Manoel nunca precisar intervir. O Supabase Free não tem cron nativo,
+# então o GitHub Actions (gratuito) faz o disparo 1×/hora.
+#
+# COMO FUNCIONA: chama a função apply_complaint_defaults() via RPC REST
+# (anon key — a função é SECURITY DEFINER e só resolve reclamações vencidas,
+# com a opção padrão; nada de sensível). A função retorna quantas reclamações
+# foram resolvidas pelo padrão. O log mostra o número — se for > 0, o
+# comerciante deixou passar o prazo (vale olhar o porquê).
+#
+# SEGURANÇA: a anon key é pública (vai no bundle do app) — usá-la aqui não
+# expõe nada. A função não aceita parâmetro nem devolve dado de usuário.
+name: Padrão automático das reclamações
+
+on:
+  schedule:
+    - cron: "0 * * * *" # 1×/hora, no minuto 0
+  workflow_dispatch: # manual, para testar
+
+permissions:
+  contents: read
+
+jobs:
+  aplicar-padrao:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Aplicar o padrão às reclamações vencidas
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          RESP=$(curl -sS -w "\n%{http_code}" -X POST \
+            "$SUPABASE_URL/rest/v1/rpc/apply_complaint_defaults" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          BODY=$(echo "$RESP" | head -n -1)
+          CODE=$(echo "$RESP" | tail -n 1)
+          echo "HTTP $CODE — reclamações resolvidas pelo padrão: $BODY"
+          if [ "$CODE" != "200" ]; then
+            echo "Falha ao aplicar o padrão (HTTP $CODE): $BODY"
+            exit 1
+          fi

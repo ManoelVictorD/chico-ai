@@ -144,6 +144,7 @@ create index if not exists appointments_customer_idx on public.appointments (cus
 alter table public.appointments enable row level security;
 
 -- Ler: o cliente, o comerciante, admin.
+drop policy if exists "appointments_select_parties" on public.appointments;
 create policy "appointments_select_parties"
   on public.appointments for select
   using (
@@ -153,12 +154,14 @@ create policy "appointments_select_parties"
   );
 
 -- Criar: o cliente, para si, com horário futuro (validado pelo trigger).
+drop policy if exists "appointments_insert_own" on public.appointments;
 create policy "appointments_insert_own"
   on public.appointments for insert
   with check (auth.uid() is not null and customer_id = auth.uid());
 
 -- Atualizar: o cliente (cancelar o seu), o comerciante (confirmar/concluir),
 -- admin. As transições são travadas pelo trigger.
+drop policy if exists "appointments_update_parties" on public.appointments;
 create policy "appointments_update_parties"
   on public.appointments for update
   using (
@@ -173,6 +176,7 @@ create policy "appointments_update_parties"
   );
 
 -- Deletar: só admin.
+drop policy if exists "appointments_delete_admin" on public.appointments;
 create policy "appointments_delete_admin"
   on public.appointments for delete
   using (public.is_admin());
@@ -275,6 +279,7 @@ create index if not exists subscription_events_business_idx
 alter table public.subscription_events enable row level security;
 
 -- Ler: o comerciante (a sua assinatura) e o admin.
+drop policy if exists "subscription_events_select_owner_or_admin" on public.subscription_events;
 create policy "subscription_events_select_owner_or_admin"
   on public.subscription_events for select
   using (public.is_business_owner(business_id) or public.is_admin());
@@ -317,18 +322,22 @@ create table if not exists public.help_articles (
 alter table public.help_articles enable row level security;
 
 -- Ler: todos (só os ativos para o público; admin vê todos).
+drop policy if exists "help_articles_select_public" on public.help_articles;
 create policy "help_articles_select_public"
   on public.help_articles for select
   using (ativo = true or public.is_admin());
 
 -- Escrever: só admin.
+drop policy if exists "help_articles_write_admin" on public.help_articles;
 create policy "help_articles_write_admin"
   on public.help_articles for insert
   with check (public.is_admin());
+drop policy if exists "help_articles_update_admin" on public.help_articles;
 create policy "help_articles_update_admin"
   on public.help_articles for update
   using (public.is_admin())
   with check (public.is_admin());
+drop policy if exists "help_articles_delete_admin" on public.help_articles;
 create policy "help_articles_delete_admin"
   on public.help_articles for delete
   using (public.is_admin());
@@ -383,12 +392,14 @@ create index if not exists support_tickets_status_idx on public.support_tickets 
 alter table public.support_tickets enable row level security;
 
 -- Ler: o próprio usuário (os seus tickets) e o admin (todos).
+drop policy if exists "support_tickets_select_own_or_admin" on public.support_tickets;
 create policy "support_tickets_select_own_or_admin"
   on public.support_tickets for select
   using (user_id = auth.uid() or public.is_admin());
 
 -- Criar: autenticado, como dono de si, nascendo 'aberto' e atendido por
 -- humano (o time de agentes de IA é futuro — o campo já existe).
+drop policy if exists "support_tickets_insert_own" on public.support_tickets;
 create policy "support_tickets_insert_own"
   on public.support_tickets for insert
   with check (
@@ -399,12 +410,14 @@ create policy "support_tickets_insert_own"
   );
 
 -- Atualizar: só admin (responder, mudar status, atribuir a um agente).
+drop policy if exists "support_tickets_update_admin" on public.support_tickets;
 create policy "support_tickets_update_admin"
   on public.support_tickets for update
   using (public.is_admin())
   with check (public.is_admin());
 
 -- Deletar: só admin.
+drop policy if exists "support_tickets_delete_admin" on public.support_tickets;
 create policy "support_tickets_delete_admin"
   on public.support_tickets for delete
   using (public.is_admin());

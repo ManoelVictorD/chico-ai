@@ -32,6 +32,21 @@ export function waLink(whatsapp: string | null | undefined, businessName: string
   return `https://wa.me/${d}?text=${encodeURIComponent(msg)}`;
 }
 
+/** Link wa.me sobre um pedido específico — "Falar com o comerciante" no
+ *  detalhe do pedido (comunicação cliente ↔ comerciante, decisão do Manoel
+ *  ~14:49). A mensagem já referencia o pedido, para o comerciante saber do
+ *  que se trata. É um link — gratuito, sem infra de chat para manter. */
+export function waLinkPedido(
+  whatsapp: string | null | undefined,
+  businessName: string,
+  orderId: string,
+): string | null {
+  const d = digitsOnly(whatsapp);
+  if (!d) return null;
+  const msg = `Olá! Sobre o meu pedido ${orderId} no Chico Aí (${businessName}) — queria falar com vocês.`;
+  return `https://wa.me/${d}?text=${encodeURIComponent(msg)}`;
+}
+
 /** Link tel: direto (U5). */
 export function telLink(phone: string | null | undefined): string | null {
   const d = digitsOnly(phone);

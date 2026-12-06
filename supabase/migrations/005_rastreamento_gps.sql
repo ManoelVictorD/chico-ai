@@ -42,6 +42,7 @@ alter table public.courier_locations enable row level security;
 grant select, insert, update, delete on public.courier_locations to authenticated;
 
 -- Ler: o motoboy da entrega, o cliente do pedido, o comerciante, admin.
+drop policy if exists "courier_locations_select_parties" on public.courier_locations;
 create policy "courier_locations_select_parties"
   on public.courier_locations for select
   using (
@@ -54,11 +55,13 @@ create policy "courier_locations_select_parties"
 -- Escrever (criar/atualizar a posição): só o motoboy daquela entrega.
 -- O trigger abaixo trava: só durante a entrega ativa e só o entregador
 -- designado (não dá para registrar posição de entrega de outro).
+drop policy if exists "courier_locations_write_own" on public.courier_locations;
 create policy "courier_locations_write_own"
   on public.courier_locations for insert
   with check (
     exists (select 1 from public.couriers c where c.id = courier_locations.courier_id and c.user_id = auth.uid())
   );
+drop policy if exists "courier_locations_update_own" on public.courier_locations;
 create policy "courier_locations_update_own"
   on public.courier_locations for update
   using (
@@ -69,6 +72,7 @@ create policy "courier_locations_update_own"
   );
 
 -- Deletar: só admin (a limpeza ao fim da entrega é feita pelo trigger).
+drop policy if exists "courier_locations_delete_admin" on public.courier_locations;
 create policy "courier_locations_delete_admin"
   on public.courier_locations for delete
   using (public.is_admin());

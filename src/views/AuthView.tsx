@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { getCurrentUser, resetPassword, signIn, signInWithEmailLink, signInWithGoogle, signUp, signOut, updateProfile, type AuthUser } from '../api/auth';
 import { profileSchema } from '../api/validation';
 import { SectionTitle } from '../components/ui';
+import { somAtivo, definirSomAtivo } from '../utils/som-notificacao';
 
 export function AuthView({
   user,
@@ -254,6 +255,8 @@ function ProfileEditor({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Som de notificações (padrão: ligado). A preferência fica no aparelho.
+  const [som, setSom] = useState<boolean>(() => somAtivo());
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -295,6 +298,17 @@ function ProfileEditor({
             Sair da conta
           </button>
         </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={som}
+            onChange={(e) => {
+              setSom(e.target.checked);
+              definirSomAtivo(e.target.checked);
+            }}
+          />
+          <span>Som de notificações (novo pedido, status, mensagem)</span>
+        </label>
       </div>
 
       <form className="form" onSubmit={handleSave} noValidate style={{ marginTop: 16 }}>

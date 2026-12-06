@@ -33,6 +33,9 @@ export interface PlaceOrderInput {
   /** Retirada no local (true) ou entrega (false, padrão). A taxa de
    *  entrega é lida do comércio no SERVIDOR — nunca aceita do cliente. */
   retirada?: boolean;
+  /** Código do cupom de desconto (opcional). Validado no SERVIDOR
+   *  (place_order) — nunca aceitar um desconto que o cliente inventou. */
+  cupomCodigo?: string | null;
 }
 
 export interface PlaceOrderResult {

@@ -15,10 +15,11 @@
 # (SUPABASE_DB_PASSWORD).
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
-#   - Sem entrada: aplica as migrations 001 + 002 + 003 + 004 + 005 e verifica
-#     (RLS, políticas, categorias, funções, bucket). Seguro re-rodar: as
-#     migrations são idempotentes (IF NOT EXISTS / ON CONFLICT) e cada arquivo
-#     é transacional (begin/commit) — falha no meio desfaz o arquivo inteiro.
+#   - Sem entrada: aplica as migrations 001 + 002 + 003 + 004 + 005 + 006 +
+#     007 + 008 e verifica (RLS, políticas, categorias, funções, bucket).
+#     Seguro re-rodar: as migrations são idempotentes (IF NOT EXISTS /
+#     DROP IF EXISTS / ON CONFLICT) e cada arquivo é transacional
+#     (begin/commit) — falha no meio desfaz o arquivo inteiro.
 #   - Com `admin_uuid`: além de migrar, promove o usuário indicado a admin
 #     (confirma o e-mail e muda o papel). É o bootstrap do PRIMEIRO admin:
 #     a função admin_set_role exige um admin já existente (proteção
@@ -58,7 +59,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005
+      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -75,6 +76,12 @@ jobs:
           $PSQL -f supabase/migrations/004_assinatura_servicos_suporte.sql
           echo "== 005_rastreamento_gps.sql =="
           $PSQL -f supabase/migrations/005_rastreamento_gps.sql
+          echo "== 006_chat_pedido.sql =="
+          $PSQL -f supabase/migrations/006_chat_pedido.sql
+          echo "== 007_reclamacoes_cupons.sql =="
+          $PSQL -f supabase/migrations/007_reclamacoes_cupons.sql
+          echo "== 008_promocoes.sql =="
+          $PSQL -f supabase/migrations/008_promocoes.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -123,6 +130,23 @@ jobs:
           $PSQL -c "SELECT count(*) AS courier_locations FROM pg_tables WHERE schemaname='public' AND tablename='courier_locations';"
           echo "== RLS em courier_locations (esperado: true) =="
           $PSQL -c "SELECT rowsecurity FROM pg_tables WHERE schemaname='public' AND tablename='courier_locations';"
+          echo "== Tabelas da 006/007/008 (esperado: 6) =="
+          $PSQL -c "SELECT count(*) AS tabelas_006_008 FROM pg_tables WHERE schemaname='public' AND tablename IN ('order_messages','complaints','coupons','complaint_events','promotions');"
+          echo "== Funções de reclamação/cupom/promoção =="
+          $PSQL -c "SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND proname IN ('complaint_options','complaint_default_option','generate_coupon','open_complaint','resolve_complaint','confirm_complaint_refund','reject_complaint_refund','reopen_complaint','apply_complaint_defaults','confirm_refund_sent','preco_vigente','validate_order_message','prevent_message_tamper','notify_new_message','validate_promotion') ORDER BY proname;"
+          echo "== Status do pedido aceita em_disputa/problema_na_entrega (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS status_disputa FROM pg_constraint WHERE conname='orders_status_check' AND pg_get_constraintdef(oid) LIKE '%em_disputa%';"
+          echo "== Tipo de notificação nova_mensagem (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS tipo_mensagem FROM pg_constraint WHERE conname='notifications_tipo_check' AND pg_get_constraintdef(oid) LIKE '%nova_mensagem%';"
+          echo "== Tipo de notificação reclamacao_aberta (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS tipo_reclamacao FROM pg_constraint WHERE conname='notifications_tipo_check' AND pg_get_constraintdef(oid) LIKE '%reclamacao_aberta%';"
+          echo "== Colunas de cupom no pedido (esperado: 2) =="
+          $PSQL -c "SELECT count(*) AS colunas_cupom FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name IN ('cupom_codigo','desconto_centavos');"
+          echo "== place_order aceita p_cupom_codigo (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS cupom_param FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='place_order' AND pg_get_function_identity_arguments(p.oid) LIKE '%p_cupom_codigo%';"
+          echo "== Realtime (esperado: 11 tabelas) =="
+          $PSQL -c "SELECT count(*) AS realtime_tabelas FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public';"
+          $PSQL -c "SELECT tablename FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' ORDER BY tablename;"
 
       - name: Promover admin (opcional)
         if: ${{ inputs.admin_uuid != '' }}

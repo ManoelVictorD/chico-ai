@@ -11,8 +11,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { repo } from './api/directory';
 import { authAvailable, getCurrentUser, type AuthUser } from './api/auth';
-import { isSupabaseConfigured } from './lib/supabase';
+import { isSupabaseConfigured, getSupabase } from './lib/supabase';
 import { lerRetornoMercadoPago } from './lib/mercadopago';
+import { desbloquearSom, tocarSomNotificacao, somParaTipoNotificacao } from './utils/som-notificacao';
 import { CITY_NAME, CITY_POPULATION } from './lib/config';
 import {
   addToCart,
@@ -205,6 +206,41 @@ export default function App() {
     window.addEventListener('beforeinstallprompt', onPrompt);
     return () => window.removeEventListener('beforeinstallprompt', onPrompt);
   }, []);
+
+  // Som de notificações (decisão do Manoel, ~15:01): quando uma notificação
+  // chega (novo pedido, mudança de status, mensagem, reclamação, resolução),
+  // o app toca um som curto — além da notificação visual. O som é gerado
+  // pela Web Audio API (sem arquivo, sem copyright). No iOS o áudio só toca
+  // depois de uma interação do usuário (política do Safari) — por isso o
+  // primeiro toque/clique "desbloqueia" o áudio. O som respeita o modo
+  // silencioso do aparelho e a configuração do usuário (#/conta).
+  useEffect(() => {
+    const desbloquear = () => desbloquearSom();
+    window.addEventListener('pointerdown', desbloquear);
+    return () => window.removeEventListener('pointerdown', desbloquear);
+  }, []);
+
+  useEffect(() => {
+    if (!user || !isSupabaseConfigured()) return;
+    const client = getSupabase();
+    if (!client) return;
+    // Assina as notificações DO USUÁRIO (INSERT) — o RLS garante que só as
+    // dele chegam. Cada notificação nova toca o som do tipo dela.
+    const canal = client
+      .channel(`notificacoes:${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
+        (payload) => {
+          const tipo = (payload.new as { tipo?: string } | null)?.tipo ?? '';
+          tocarSomNotificacao(somParaTipoNotificacao(tipo));
+        },
+      )
+      .subscribe();
+    return () => {
+      void client.removeChannel(canal);
+    };
+  }, [user]);
 
   // Persistir o carrinho no aparelho.
   useEffect(() => {
