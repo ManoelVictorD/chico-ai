@@ -1,5 +1,5 @@
 // Política de Privacidade — LGPD (Lei 13.709/2018). Texto curto, em linguagem
-// simples, como o app pede. Controlador: Manoel Victor Duarte (Chico Aí).
+// em linguagem direta, como o app pede. Controlador: Manoel Victor Duarte (Chico Aí).
 // Contato: WhatsApp +55 11 94132-1467 (admin do app).
 
 import { SectionTitle } from '../components/ui';

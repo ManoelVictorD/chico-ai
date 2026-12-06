@@ -1,5 +1,5 @@
 // Ícones SVG inline (sem emoji, sem fonte de ícones — o app tem que carregar
-// em 3G). Traços simples, 24x24, stroke atual.
+// em 3G). Traços limpos, 24x24, stroke atual.
 import type { CSSProperties, JSX } from 'react';
 
 type IconProps = { className?: string; style?: CSSProperties };
