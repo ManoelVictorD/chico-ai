@@ -192,15 +192,23 @@
   é explícito e registrado: o comerciante escolhe a opção `devolver_valor`
   (isso é o consentimento dele) e o cliente confirma que aceita (isso é o
   consentimento dele). Sem os dois, NÃO há devolução em dinheiro. O valor é
-  EXATAMENTE o do item (server-side, do snapshot do pedido).
+  EXATAMENTE o do item (server-side, do snapshot do pedido). A execução é:
+  Pix — o comerciante envia e confirma em `confirm_refund_sent`; cartão
+  online — a Edge Function `mp-refund` executa o estorno parcial no MP
+  (`POST /v1/payments/{id}/refunds`, idempotente — nunca 2× o mesmo
+  pagamento) e grava `devolucao_mp_refund_id`. Nos dois caminhos, o pedido
+  vai para `reembolsado` quando ainda está `em_disputa`.
 - **Cancelamento sem cobrança:** se o pedido for cancelado ANTES do pagamento
   ser capturado, o cliente simplesmente NÃO é cobrado. Se o pagamento JÁ foi
   capturado (cartão online com pagamento MP) e o pedido for cancelado, a
   resolução é um CUPOM/CRÉDITO no valor do pedido — nunca estorno em dinheiro
-  sem consentimento. O ideal é capturar o dinheiro SÓ DEPOIS que o comerciante
-  confirmar o pedido (autorização na hora do pedido, captura na confirmação)
-  — a viabilidade no MP Checkout Pro está registrada em `docs/seguranca.md`
-  (subitem Pagamentos).
+  sem consentimento. O ideal seria capturar o dinheiro SÓ DEPOIS que o
+  comerciante confirmar o pedido (autorização na hora do pedido, captura na
+  confirmação) — **avaliado em 2026-12-06 e NÃO VIÁVEL no Checkout Pro atual**
+  (a preferência captura na aprovação, sem `capture_mode`; a separação só
+  existe na API de Orders do MP, e migrar para ela é outro projeto — ver
+  `docs/seguranca.md`, subitem Pagamentos). Modelo atual MANTIDO: captura na
+  aprovação + cupom/crédito se o pedido já pago for cancelado.
 - **Cupom:** código único, valor/% claro, validade (30 dias), a qual
   comerciante vale (ou a qualquer um), uso único (1×), validado no servidor
   (não pode ser reutilizado, expirado, nem usado por outro cliente — RLS).
@@ -230,7 +238,7 @@
 
 - **Duas opções, lado a lado** (Google é ADIÇÃO, não substituição):
   (1) **E-mail + senha** (cadastro com nome/e-mail/telefone/endereço, senha
-  forte — mín. 8 caracteres, letra + número — recuperação por e-mail) e
+  forte — mín. 12 caracteres, letra + número — recuperação por e-mail) e
   (2) **Continuar com Google** (OAuth 2.0 — o usuário autoriza no Google,
   nenhuma senha é compartilhada, o Supabase gerencia os tokens). Nenhuma some.
 - **2FA por SMS está FORA do escopo** (decisão do Manoel, ~14:47): exige
