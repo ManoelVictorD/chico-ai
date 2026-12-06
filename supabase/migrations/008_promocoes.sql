@@ -389,7 +389,16 @@ create trigger promotions_audit
   for each row execute function public.log_audit();
 
 -- ============ 7. Realtime (promoções ao vivo no catálogo) ============
-
-alter publication supabase_realtime add table public.promotions;
+-- Idempotente (só adiciona se ainda não for membro — re-rodar não falha).
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'promotions'
+  ) then
+    alter publication supabase_realtime add table public.promotions;
+  end if;
+  alter table public.promotions replica identity full;
+end $$;
 
 commit;
