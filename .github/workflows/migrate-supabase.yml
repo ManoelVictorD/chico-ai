@@ -15,7 +15,7 @@
 # (SUPABASE_DB_PASSWORD).
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
-#   - Sem entrada: aplica as migrations 001 + 002 + 003 e verifica (RLS,
+#   - Sem entrada: aplica as migrations 001 + 002 + 003 + 004 e verifica (RLS,
 #     políticas, categorias, funções, bucket). Seguro re-rodar: as migrations
 #     são idempotentes (IF NOT EXISTS / ON CONFLICT) e cada arquivo é
 #     transacional (begin/commit) — falha no meio desfaz o arquivo inteiro.
@@ -58,7 +58,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001 + 002 + 003
+      - name: Aplicar migrations 001 + 002 + 003 + 004
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -71,6 +71,8 @@ jobs:
           $PSQL -f supabase/migrations/002_perfil_mercadopago.sql
           echo "== 003_tracking_notificacoes_entregas.sql =="
           $PSQL -f supabase/migrations/003_tracking_notificacoes_entregas.sql
+          echo "== 004_assinatura_servicos_suporte.sql =="
+          $PSQL -f supabase/migrations/004_assinatura_servicos_suporte.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -98,6 +100,22 @@ jobs:
           $PSQL -c "SELECT count(*) AS aceita_cancelado FROM pg_constraint WHERE conname='businesses_plano_status_check' AND pg_get_constraintdef(oid) LIKE '%cancelado%';"
           echo "== Realtime (esperado: 4 tabelas) =="
           $PSQL -c "SELECT tablename FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' ORDER BY tablename;"
+          echo "== Tabelas da 004 (esperado: 4) =="
+          $PSQL -c "SELECT count(*) AS tabelas_004 FROM pg_tables WHERE schemaname='public' AND tablename IN ('appointments','help_articles','support_tickets','subscription_events');"
+          echo "== Categorias (esperado: 20) =="
+          $PSQL -c "SELECT count(*) AS categorias FROM public.categories;"
+          echo "== Artigos de ajuda (esperado: 5) =="
+          $PSQL -c "SELECT count(*) AS artigos FROM public.help_articles;"
+          echo "== Monetização (esperado: assinatura_mensal / 2900) =="
+          $PSQL -c "SELECT value ->> 'tipo' AS tipo, (value ->> 'valor_mensal_centavos')::int AS valor_mensal_centavos FROM public.app_config WHERE key = 'monetizacao';"
+          echo "== GRANT anon em categories (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS grant_anon FROM information_schema.role_table_grants WHERE grantee='anon' AND table_schema='public' AND table_name='categories' AND privilege_type='SELECT';"
+          echo "== GRANT authenticated em orders (esperado: 4) =="
+          $PSQL -c "SELECT count(*) AS grant_auth FROM information_schema.role_table_grants WHERE grantee='authenticated' AND table_schema='public' AND table_name='orders';"
+          echo "== Colunas de assinatura em businesses (esperado: 3) =="
+          $PSQL -c "SELECT count(*) AS colunas_assinatura FROM information_schema.columns WHERE table_schema='public' AND table_name='businesses' AND column_name IN ('mp_preapproval_id','assinatura_ultimo_pagamento','assinatura_proxima_cobranca');"
+          echo "== Colunas de produto/serviço em products (esperado: 4) =="
+          $PSQL -c "SELECT count(*) AS colunas_produto FROM information_schema.columns WHERE table_schema='public' AND table_name='products' AND column_name IN ('tipo','categoria','duracao_min','consumo');"
 
       - name: Promover admin (opcional)
         if: ${{ inputs.admin_uuid != '' }}
