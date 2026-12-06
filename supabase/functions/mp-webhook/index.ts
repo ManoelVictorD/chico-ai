@@ -19,8 +19,87 @@
 // Segredos da função (supabase secrets set):
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 // (O segredo do webhook é POR COMERCIANTE, no Vault — não há segredo global.)
+// Variáveis OPCIONAIS (só configure se o Manoel confirmar a faixa de IPs):
+//   MP_WEBHOOK_IP_ALLOWLIST — lista de IPs/CIDRs separados por vírgula.
+//   Sem ela, a allowlist NÃO bloqueia nada: o HMAC-SHA256 é a validação
+//   de origem. O Mercado Pago NÃO publica faixa oficial de IPs dos
+//   webhooks atuais (ver docs/seguranca.md) — NÃO invente uma faixa.
+//
+// Rate limiting em nível de aplicação (B8, migração 014): 120 notificações
+// por minuto por IP remetente (tabela rate_limit_buckets via RPC
+// check_rate_limit); excedeu → 429 com Retry-After (o MP reenvia).
 
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const RATE_LIMIT = 120; // notificações por minuto, por IP remetente
+const RATE_WINDOW_SECONDS = 60;
+
+function clientIp(req: Request): string | null {
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) return xff.split(',')[0].trim();
+  return req.headers.get('cf-connecting-ip') ?? req.headers.get('x-real-ip') ?? null;
+}
+
+/** Allowlist de IP em nível de aplicação (opcional, por variável de
+ *  ambiente). Sem a variável, NÃO bloqueia nada (o HMAC continua sendo a
+ *  validação de origem). Com a variável, só os IPs/CIDRs listados passam.
+ *  CIDR só para IPv4; IPv6 só por igualdade exata. Sem IP identificável
+ *  e com allowlist configurada → 403. */
+function ipAllowlistBlocked(req: Request, envName: string): boolean {
+  const raw = (Deno.env.get(envName) ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (raw.length === 0) return false;
+  const ip = clientIp(req);
+  if (!ip) return true;
+  return !raw.some((entry) => ipMatches(entry, ip));
+}
+
+function ipMatches(entry: string, ip: string): boolean {
+  if (!entry.includes('/')) return entry === ip;
+  const [base, bitsStr] = entry.split('/');
+  const bits = Number(bitsStr);
+  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return false;
+  const toInt = (s: string): number | null => {
+    const parts = s.split('.');
+    if (parts.length !== 4) return null;
+    let n = 0;
+    for (const p of parts) {
+      const v = Number(p);
+      if (!Number.isInteger(v) || v < 0 || v > 255) return null;
+      n = (n << 8) + v;
+    }
+    return n >>> 0;
+  };
+  const baseInt = toInt(base);
+  const ipInt = toInt(ip);
+  if (baseInt === null || ipInt === null) return false;
+  const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+  return (baseInt & mask) === (ipInt & mask);
+}
+
+/** Rate limiting em nível de aplicação (B8). Se o RPC falhar, permite e
+ *  registra (fail-open documentado): o HMAC continua sendo o portão, e
+ *  um webhook legítimo do MP não pode ser perdido por uma falha do
+ *  limitador. Excedeu → 429 com Retry-After (o MP reenvia). */
+async function checkRateLimit(
+  admin: SupabaseClient,
+  key: string,
+): Promise<{ allowed: boolean; retryAfter: number }> {
+  try {
+    const { data, error } = await admin.rpc('check_rate_limit', {
+      p_chave: key,
+      p_limite: RATE_LIMIT,
+      p_janela_segundos: RATE_WINDOW_SECONDS,
+    });
+    if (error) {
+      console.error('rate-limit: RPC falhou (fail-open):', error.message);
+      return { allowed: true, retryAfter: 0 };
+    }
+    return { allowed: data === true, retryAfter: RATE_WINDOW_SECONDS };
+  } catch (err) {
+    console.error('rate-limit: erro (fail-open):', err);
+    return { allowed: true, retryAfter: 0 };
+  }
+}
 
 interface BusinessMpRow {
   id: string;
@@ -39,6 +118,22 @@ Deno.serve(async (req) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+
+    // 0. Allowlist de IP (só se MP_WEBHOOK_IP_ALLOWLIST estiver configurada)
+    //    + rate limiting por IP remetente (antes do trabalho pesado — o
+    //    loop de HMAC sobre todos os comércios é caro).
+    if (ipAllowlistBlocked(req, 'MP_WEBHOOK_IP_ALLOWLIST')) {
+      console.error('mp-webhook: IP fora da allowlist.');
+      return new Response('Forbidden', { status: 403 });
+    }
+    const senderIp = clientIp(req) ?? 'desconhecido';
+    const { allowed, retryAfter } = await checkRateLimit(admin, `webhook:mp:${senderIp}`);
+    if (!allowed) {
+      return new Response('Too Many Requests', {
+        status: 429,
+        headers: { 'Retry-After': String(retryAfter) },
+      });
+    }
 
     // 1. Identifica o pagamento na notificação (formato novo e antigo).
     const url = new URL(req.url);
