@@ -1,0 +1,161 @@
+# Schema do banco — Chico Aí (Supabase / Postgres)
+
+Back-end único do app: Postgres + Auth + Storage + Edge Functions, no plano
+gratuito do Supabase. Este documento é a referência da arquitetura de dados:
+tabelas, relacionamentos, fluxos e as regras que amarram tudo.
+
+> Princípios: RLS em TODAS as tabelas; `service_role` NUNCA no cliente;
+> total do pedido calculado no servidor; nada de dado órfão; cada mudança de
+> status dispara histórico + notificação no banco (não no cliente).
+> Alcance: UMA cidade (Francisco Dumont/MG) — o campo `cidade` deixa o
+> caminho aberto para uma vizinha no futuro, sem multi-cidade agora.
+
+## Mapa (ERD)
+
+```mermaid
+erDiagram
+    auth_users ||--|| profiles : "tem"
+    profiles ||--o{ favorites : "favorita"
+    profiles ||--o{ orders : "faz (cliente)"
+    profiles ||--o{ couriers : "é entregador"
+    profiles ||--o{ notifications : "recebe"
+    categories ||--o{ businesses : "classifica"
+    businesses ||--o{ products : "vende"
+    businesses ||--o{ offers : "publica"
+    businesses ||--o{ orders : "recebe"
+    businesses ||--o{ registrations : "origina"
+    businesses ||--o{ couriers : "tem entregador próprio"
+    businesses ||--o{ deliveries : "entrega"
+    businesses ||--o{ notifications : "sobre"
+    orders ||--|| deliveries : "tem entrega"
+    orders ||--o{ order_status_history : "histórico"
+    orders ||--o{ notifications : "sobre"
+    couriers ||--o{ deliveries : "entrega"
+    app_config ||--o{ orders : "regras (comissão)"
+```
+
+## Tabelas
+
+### Identidade e papéis
+
+| Tabela | Papel | RLS (resumo) |
+|---|---|---|
+| `auth.users` (Supabase) | Conta de login (e-mail + senha). | Gerenciado pelo Supabase Auth. |
+| `profiles` | Perfil + papel (`morador`/`comerciante`/`admin`) + telefone + endereço + cidade. Criado pelo trigger no signup (sempre `morador`). | Lê o próprio; admin lê todos. Papel só muda via `admin_set_role` (ou bootstrap do 1º admin). |
+
+### Catálogo (o app nasce vazio — sem seed de comércios)
+
+| Tabela | Papel | RLS (resumo) |
+|---|---|---|
+| `categories` | 10 categorias base (a 002 insere). Sem elas o cadastro não funciona. | Leitura pública; escrita só admin. |
+| `businesses` | Comércio: dados, categoria, Pix, horários, entrega/retirada, taxa, pedido mínimo, Mercado Pago (chave pública + taxa + ativo + UUID do segredo no Vault), plano/assinatura (`plano_status`, `plano_ate`), cidade. Nasce `pendente`. | Público lê só `ativo`; dono lê os seus; admin tudo. Ninguém ativa o próprio comércio. |
+| `products` | Catálogo do comércio (nome, preço em centavos, foto, disponível). | Público lê os de comércios ativos; escrita só dono/admin. |
+| `offers` | Ofertas com validade. | Igual a produtos (+ só válidas para o público). |
+| `events` | Eventos da cidade. | Leitura pública; escrita só admin. |
+| `registrations` | Cadastro de comerciante (pendente → aprovado/rejeitado). | O próprio ou admin; status só admin. |
+
+### Pedidos e acompanhamento
+
+| Tabela | Papel | RLS (resumo) |
+|---|---|---|
+| `orders` | Pedido: comércio, cliente, itens (snapshot com preço do banco), total (servidor), comissão, pagamento (`pix`/`dinheiro_entrega`/`cartao_entrega`/`cartao_online`), status (`enviado`→`confirmado`→`preparando`→`a_caminho`→`entregue`/`cancelado`), ids do Mercado Pago, `idempotencia_key` (única — retry não duplica). | Cliente lê os seus; dono do comércio lê os dele; admin tudo. Sem INSERT direto — só via `place_order`. |
+| `order_status_history` | Linha do tempo do pedido (status anterior → novo, ator, timestamp). Append-only. | Cliente, comerciante, entregador e admin (leitura). Escrita só pelo trigger. |
+
+### Entregas — modelo HÍBRIDO (decisão do Manoel, 06/12/2026)
+
+| Tabela | Papel | RLS (resumo) |
+|---|---|---|
+| `couriers` | Entregador: usuário, nome, telefone, veículo/placa, CNH, Pix, `business_id` (NULL = pool; preenchido = entregador próprio do comércio), cidade, `status` (`pendente`→`aprovado`/`rejeitado`/`inativo`), `disponivel`. Nasce `pendente` (aprovação do admin). | O próprio, o comerciante (os seus), admin. Status/vínculo só admin. |
+| `deliveries` | Entrega: 1 por pedido (`order_id` único), entregador, comércio, `tipo` (`proprio`/`pool`), `status` (`aguardando_entregador`→`aceita`→`retirado`→`a_caminho`→`entregue`/`cancelado`), horários de retirada/entrega. | Entregador, comerciante, cliente e admin. Transições validadas por trigger. |
+
+### Notificações, config e auditoria
+
+| Tabela | Papel | RLS (resumo) |
+|---|---|---|
+| `notifications` | In-app: destinatário, tipo, título, mensagem, pedido/comércio, `lida`, timestamp. Criada pelo trigger de status. Só `lida` pode mudar (trigger trava o resto). | Só as próprias (ou admin). Escrita só pelo trigger. |
+| `app_config` | Config do app (`monetizacao`: tipo, valor, comissão, Pix do admin). Nasce `a_definir` (sem cobrança). | Leitura pública; escrita só admin. |
+| `favorites` | Favoritos do usuário. | Só os próprios. |
+| `audit_log` | Trilha append-only (ator, ação, tabela, linha, colunas alteradas — nunca valores). | Só admin lê. Escrita só pelo trigger. |
+
+### Storage
+
+| Bucket | Papel |
+|---|---|
+| `fotos` | Fotos de comércios/produtos. Leitura pública; escrita só autenticado; apagar só dono/admin. Em v1 o app usa URL externa (o bucket está pronto para o upload). |
+
+## Funções (o cérebro — tudo no servidor)
+
+| Função | O que faz | Segurança |
+|---|---|---|
+| `is_admin()` / `is_business_owner(id)` | Checa papel/vínculo (usadas nas políticas). | `SECURITY DEFINER`, `search_path` fixo. |
+| `handle_new_user()` | Cria o perfil no signup (sempre `morador`, com telefone/endereço). | Trigger em `auth.users`. |
+| `prevent_role_escalation()` / `prevent_business_privilege_escalation()` / `prevent_courier_privilege_escalation()` | Travam escalação (papel, status/plano/dono, segredo do MP). | Triggers `BEFORE UPDATE`. |
+| `admin_set_role(uuid, papel)` | Muda papel (só admin). | Checa `is_admin()`; o 1º admin é bootstrap (trigger desativado e reativado em transação). |
+| `place_order(...)` | Cria o pedido: valida itens, preços do banco, total no servidor, comissão, taxa de entrega, pedido mínimo, bloqueio por assinatura irregular, idempotência. | `SECURITY DEFINER`; o cliente nunca escreve em `orders` direto. |
+| `increment_business_counter(id, campo)` | Sobe visualizações/cliques (campo validado contra lista fechada). | `SECURITY DEFINER`. |
+| `log_audit()` | Registra insert/update/delete (só colunas, nunca valores). | Trigger nas tabelas principais. |
+| `handle_order_status_change()` | Status do pedido → histórico + notificações (cliente, comerciante, entregador). | Trigger `AFTER UPDATE OF status` em `orders`. |
+| `sync_delivery_to_order()` | Entrega `a_caminho`/`entregue` → pedido acompanha. | Trigger em `deliveries`. |
+| `validate_delivery_transition()` / `validate_delivery_creation()` | Máquina de estados da entrega + vínculo entregador↔comércio. | Triggers em `deliveries`. |
+| `claim_delivery(id)` | Motoboy do pool aceita a entrega (atômico — trava a linha). | `SECURITY DEFINER`; checa aprovado + disponível. |
+| `prevent_notification_tamper()` | Só `lida` pode mudar numa notificação. | Trigger em `notifications`. |
+
+## Fluxos (a amarração)
+
+### Pedido (cliente → comerciante)
+```
+cadastro (Auth + perfil morador)
+  → comerciante cadastra comércio (pendente) → admin aprova (ativo)
+  → cliente monta o carrinho → place_order (valida, total no servidor, idempotente)
+  → pedido 'enviado' → comerciante confirma → 'confirmado' → prepara → 'preparando'
+  → entrega (abaixo) → 'a_caminho' → 'entregue' (ou 'cancelado')
+  → cada transição grava order_status_history + notifications (trigger)
+  → o cliente acompanha em tempo real (Realtime em orders/history/notifications)
+```
+
+### Entrega (híbrida)
+```
+pedido confirmado
+  → comerciante escolhe: entregador PRÓPRIO (designa — delivery nasce 'aceita')
+    OU solicita do POOL (delivery nasce 'aguardando_entregador')
+  → pool: motoboy aprovado + disponível aceita (claim_delivery, atômico)
+  → entregador: 'aceita' → 'retirado' → 'a_caminho' → 'entregue'
+  → 'a_caminho'/'entregue' sincronizam o pedido (trigger) → tracking + notificação
+```
+
+### Pagamento
+```
+Pix: o app gera o BR Code/CRC16 com a chave do comércio (o pagamento vai
+  direto ao comerciante). Na entrega: dinheiro ou cartão na entrega.
+Cartão online: place_order (cartao_online) → Edge Function create-mp-preference
+  (lê o access token do Vault com service_role, cria a preferência no MP,
+  devolve o init_point; idempotente) → cliente paga no MP → mp-webhook
+  (valida a assinatura HMAC-SHA256 contra o segredo do comerciante no Vault,
+  busca o pagamento, atualiza o pedido para 'confirmado'; idempotente).
+Nenhum dado de cartão toca o nosso banco — só o PSP (Mercado Pago).
+```
+
+### Monetização (futura — NÃO implementada; schema pronto)
+```
+plano_status: trial → ativo (assinatura ativa) / inadimplente (pagamento falhou)
+  / cancelado / isento. plano_ate: vencimento.
+place_order bloqueia automaticamente quando inadimplente/cancelado.
+Quando o Manoel decidir (assinatura automática via MP Assinaturas / Pix
+Automático, ou comissão), a cobrança será ligada sem mudar o schema.
+```
+
+## Realtime (publicação `supabase_realtime`)
+`orders`, `order_status_history`, `notifications`, `deliveries` — com
+`REPLICA IDENTITY FULL` (o Realtime avalia o RLS em UPDATE/DELETE).
+O app assina e vê cada mudança na hora (tracking + notificações in-app).
+
+## Migrations
+| Arquivo | Conteúdo |
+|---|---|
+| `001_init.sql` | Tabelas base, RLS, funções, triggers, bucket `fotos`. |
+| `002_perfil_mercadopago.sql` | Perfil (telefone/endereço), entrega + Mercado Pago, `place_order` v2, 10 categorias. |
+| `003_tracking_notificacoes_entregas.sql` | Idempotência, histórico, notificações, entregadores/entregas (híbrido), cidade, assinatura, Realtime. |
+
+Aplicação: workflow manual `.github/workflows/migrate-supabase.yml`
+(`Actions → Migrar Supabase → Run workflow`) ou SQL Editor do painel.
+Idempotentes e transacionais (falha no meio desfaz o arquivo inteiro).
