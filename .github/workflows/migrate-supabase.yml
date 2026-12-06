@@ -50,6 +50,14 @@ on:
         description: "E-mail do usuário a promover a admin (opcional; o workflow busca o UUID por e-mail — útil quando o UUID não é conhecido)"
         required: false
         default: ""
+      create_user_email:
+        description: "E-mail do usuário de TESTE a criar (opcional; cria o usuário já com e-mail confirmado, sem enviar e-mail — contorna o rate limit de e-mail do Auth no Free)"
+        required: false
+        default: ""
+      create_user_password:
+        description: "Senha do usuário de TESTE a criar (opcional; só usada com create_user_email; nunca commitada — passe como entrada)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -197,3 +205,44 @@ jobs:
           SQL
           echo "== Conferir papel =="
           $PSQL -c "SELECT id, role FROM public.profiles WHERE id = '$ADMIN_UUID';"
+
+      - name: Criar usuário de teste (opcional)
+        if: ${{ inputs.create_user_email != '' && inputs.create_user_password != '' }}
+        env:
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          TEST_EMAIL: ${{ inputs.create_user_email }}
+          TEST_PASSWORD: ${{ inputs.create_user_password }}
+        run: |
+          set -euo pipefail
+          export PGSSLMODE=require
+          PSQL="psql -v ON_ERROR_STOP=1 -h aws-0-sa-east-1.pooler.supabase.com -p 5432 -U postgres.cwxqpvwrzsqqgekzwkwl -d postgres"
+          # Cria um usuário de TESTE direto no auth.users (sem enviar e-mail).
+          # Motivo: o Auth do plano Free tem rate limit de envio de e-mail
+          # (o signup por API falha com 429 quando o limite é atingido).
+          # O usuário nasce com o e-mail JÁ CONFIRMADO (não precisa clicar
+          # em link) e o trigger handle_new_user cria o perfil (morador).
+          # A senha é hasheada com bcrypt (pgcrypto, gen_salt 'bf', custo 10)
+          # — o mesmo algoritmo do Supabase Auth. NUNCA usar para usuário real.
+          case "$TEST_EMAIL" in
+            *@*.*) ;;
+            *) echo "ERRO: e-mail inválido: $TEST_EMAIL."; exit 1 ;;
+          esac
+          EMAIL_SQL=$(printf '%s' "$TEST_EMAIL" | sed "s/'/''/g")
+          PASS_SQL=$(printf '%s' "$TEST_PASSWORD" | sed "s/'/''/g")
+          $PSQL <<SQL
+          INSERT INTO auth.users (
+            id, aud, role, email, encrypted_password, email_confirmed_at,
+            raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+          ) VALUES (
+            gen_random_uuid(), 'authenticated', 'authenticated',
+            '$EMAIL_SQL',
+            crypt('$PASS_SQL', gen_salt('bf', 10)),
+            now(),
+            '{"provider":"email","providers":["email"]}'::jsonb,
+            '{"nome":"Usuário de teste"}'::jsonb,
+            now(), now()
+          )
+          ON CONFLICT (email) DO NOTHING;
+          SQL
+          echo "== Conferir usuário de teste =="
+          $PSQL -c "SELECT id, email, email_confirmed_at IS NOT NULL AS confirmado FROM auth.users WHERE email = '$EMAIL_SQL';"
