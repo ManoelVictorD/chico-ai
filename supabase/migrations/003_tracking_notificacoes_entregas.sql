@@ -76,16 +76,10 @@ create index if not exists order_status_history_order_idx
 
 alter table public.order_status_history enable row level security;
 
--- Ler: o cliente do pedido, o dono do comércio, o entregador da entrega, admin.
-drop policy if exists "order_status_history_select_parties" on public.order_status_history;
-create policy "order_status_history_select_parties"
-  on public.order_status_history for select
-  using (
-    exists (select 1 from public.orders o where o.id = order_status_history.order_id and o.customer_id = auth.uid())
-    or exists (select 1 from public.orders o where o.id = order_status_history.order_id and public.is_business_owner(o.business_id))
-    or exists (select 1 from public.deliveries d join public.couriers c on c.id = d.courier_id where d.order_id = order_status_history.order_id and c.user_id = auth.uid())
-    or public.is_admin()
-  );
+-- A policy de leitura é criada DEPOIS das tabelas couriers/deliveries (ver
+-- §7.5) — a policy referencia public.deliveries, e o PostgreSQL valida a
+-- expressão na criação (se criada aqui, antes de deliveries existir, a
+-- migração falha com "relation public.deliveries does not exist").
 
 -- Sem policy de INSERT/UPDATE/DELETE para cliente: só o trigger escreve
 -- (função SECURITY DEFINER). O histórico é append-only por desenho.
@@ -332,6 +326,22 @@ drop policy if exists "deliveries_delete_admin" on public.deliveries;
 create policy "deliveries_delete_admin"
   on public.deliveries for delete
   using (public.is_admin());
+
+-- ============ 7.5. Policy de leitura do histórico de status ============
+-- Criada AQUI (depois de couriers/deliveries) e não no §4: a policy
+-- referencia public.deliveries e public.couriers, e o PostgreSQL valida a
+-- expressão na criação. Criada no §4, a migração falharia com
+-- "relation public.deliveries does not exist".
+-- Ler: o cliente do pedido, o dono do comércio, o entregador da entrega, admin.
+drop policy if exists "order_status_history_select_parties" on public.order_status_history;
+create policy "order_status_history_select_parties"
+  on public.order_status_history for select
+  using (
+    exists (select 1 from public.orders o where o.id = order_status_history.order_id and o.customer_id = auth.uid())
+    or exists (select 1 from public.orders o where o.id = order_status_history.order_id and public.is_business_owner(o.business_id))
+    or exists (select 1 from public.deliveries d join public.couriers c on c.id = d.courier_id where d.order_id = order_status_history.order_id and c.user_id = auth.uid())
+    or public.is_admin()
+  );
 
 -- Trigger: valida a criação (o entregador próprio tem que ser do comércio;
 -- o pool nasce sem entregador).
