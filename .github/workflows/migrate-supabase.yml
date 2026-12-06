@@ -46,6 +46,10 @@ on:
         description: "UUID do usuário a promover a admin (opcional; vazio = só migrar)"
         required: false
         default: ""
+      admin_email:
+        description: "E-mail do usuário a promover a admin (opcional; o workflow busca o UUID por e-mail — útil quando o UUID não é conhecido)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -149,14 +153,24 @@ jobs:
           $PSQL -c "SELECT tablename FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' ORDER BY tablename;"
 
       - name: Promover admin (opcional)
-        if: ${{ inputs.admin_uuid != '' }}
+        if: ${{ inputs.admin_uuid != '' || inputs.admin_email != '' }}
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           ADMIN_UUID: ${{ inputs.admin_uuid }}
+          ADMIN_EMAIL: ${{ inputs.admin_email }}
         run: |
           set -euo pipefail
           export PGSSLMODE=require
           PSQL="psql -v ON_ERROR_STOP=1 -h aws-0-sa-east-1.pooler.supabase.com -p 5432 -U postgres.cwxqpvwrzsqqgekzwkwl -d postgres"
+          # Se veio o e-mail (e não o UUID), buscar o UUID por e-mail.
+          if [ -z "$ADMIN_UUID" ] && [ -n "$ADMIN_EMAIL" ]; then
+            ADMIN_UUID=$($PSQL -v email="$ADMIN_EMAIL" -t -A -c "SELECT id FROM auth.users WHERE email = :'email';")
+            if [ -z "$ADMIN_UUID" ]; then
+              echo "ERRO: nenhum usuário com o e-mail $ADMIN_EMAIL."
+              exit 1
+            fi
+            echo "UUID encontrado para $ADMIN_EMAIL: $ADMIN_UUID"
+          fi
           echo "== Confirmar e-mail do admin =="
           $PSQL -v uuid="$ADMIN_UUID" -c "UPDATE auth.users SET email_confirmed_at = now() WHERE id = :'uuid' AND email_confirmed_at IS NULL;"
           echo "== Promover a admin (bootstrap transacional) =="
