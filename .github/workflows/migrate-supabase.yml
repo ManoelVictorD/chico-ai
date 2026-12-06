@@ -1,0 +1,104 @@
+# Migrar o Supabase do Chico Aí (manual, sob demanda).
+#
+# POR QUE ESTE WORKFLOW EXISTE: o banco do Supabase não aceita conexão
+# direta (psql) de todas as redes — o SQL Editor do painel é o caminho
+# normal, e este workflow é a alternativa automatizada e auditável
+# (o runner do GitHub tem internet livre e aplica as migrations com psql).
+# Só roda por disparo manual (workflow_dispatch) — nunca automático.
+#
+# COMO USAR (Actions → Migrar Supabase → Run workflow):
+#   - Sem entrada: aplica as migrations 001 + 002 e verifica (RLS, políticas,
+#     categorias, funções, bucket). Seguro re-rodar: as migrations são
+#     idempotentes (IF NOT EXISTS / ON CONFLICT) e cada arquivo é transacional
+#     (begin/commit) — falha no meio desfaz o arquivo inteiro.
+#   - Com `admin_uuid`: além de migrar, promove o usuário indicado a admin
+#     (confirma o e-mail e muda o papel). É o bootstrap do PRIMEIRO admin:
+#     a função admin_set_role exige um admin já existente (proteção
+#     anti-escalação), então o primeiro admin é criado desativando o trigger
+#     de proteção, atualizando o papel e reativando o trigger — tudo dentro
+#     de uma transação, e só com a senha do banco (SUPABASE_DB_PASSWORD).
+#
+# ROLLBACK: cada migration é transacional — se falhar, nada é aplicado.
+# Depois de aplicada com sucesso, o rollback é restaurar o banco a partir
+# do backup do Supabase (o plano Free tem backup diário automático) ou
+# reverter o arquivo SQL manualmente. Não há "down migration" — as
+# migrations são append-only por desenho (nunca reescrever o passado).
+#
+# SEGURANÇA: a senha do banco vive SÓ em GitHub Secret (SUPABASE_DB_PASSWORD)
+# — nunca no código, nunca no log (o psql a recebe por PGPASSWORD). O log
+# mostra apenas os resultados das verificações (contagens e nomes), nunca
+# conteúdo de tabelas nem segredos.
+name: Migrar Supabase (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      admin_uuid:
+        description: "UUID do usuário a promover a admin (opcional; vazio = só migrar)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar cliente PostgreSQL
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+
+      - name: Aplicar migrations 001 + 002
+        env:
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export PGSSLMODE=require
+          PSQL="psql -v ON_ERROR_STOP=1 -h db.cwxqpvwrzsqqgekzwkwl.supabase.co -p 5432 -U postgres -d postgres"
+          echo "== 001_init.sql =="
+          $PSQL -f supabase/migrations/001_init.sql
+          echo "== 002_perfil_mercadopago.sql =="
+          $PSQL -f supabase/migrations/002_perfil_mercadopago.sql
+          echo "Migrations aplicadas."
+
+      - name: Verificar (RLS, políticas, categorias, funções, bucket)
+        env:
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export PGSSLMODE=require
+          PSQL="psql -v ON_ERROR_STOP=1 -h db.cwxqpvwrzsqqgekzwkwl.supabase.co -p 5432 -U postgres -d postgres"
+          echo "== RLS por tabela (schema public) =="
+          $PSQL -c "SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname='public' ORDER BY tablename;"
+          echo "== Contagem de políticas por tabela =="
+          $PSQL -c "SELECT tablename, count(*) AS politicas FROM pg_policies WHERE schemaname='public' GROUP BY tablename ORDER BY tablename;"
+          echo "== Categorias base (esperado: 10) =="
+          $PSQL -c "SELECT count(*) AS categorias FROM public.categories;"
+          echo "== Funções de segurança/negócio =="
+          $PSQL -c "SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND proname IN ('place_order','admin_set_role','handle_new_user','is_admin','is_business_owner','increment_business_counter','log_audit','prevent_role_escalation','prevent_business_privilege_escalation') ORDER BY proname;"
+          echo "== Bucket fotos =="
+          $PSQL -c "SELECT id, public FROM storage.buckets WHERE id='fotos';"
+
+      - name: Promover admin (opcional)
+        if: ${{ inputs.admin_uuid != '' }}
+        env:
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          ADMIN_UUID: ${{ inputs.admin_uuid }}
+        run: |
+          set -euo pipefail
+          export PGSSLMODE=require
+          PSQL="psql -v ON_ERROR_STOP=1 -h db.cwxqpvwrzsqqgekzwkwl.supabase.co -p 5432 -U postgres -d postgres"
+          echo "== Confirmar e-mail do admin =="
+          $PSQL -v uuid="$ADMIN_UUID" -c "UPDATE auth.users SET email_confirmed_at = now() WHERE id = :'uuid' AND email_confirmed_at IS NULL;"
+          echo "== Promover a admin (bootstrap transacional) =="
+          $PSQL -v uuid="$ADMIN_UUID" <<'SQL'
+          BEGIN;
+          ALTER TABLE public.profiles DISABLE TRIGGER profiles_prevent_role_escalation;
+          UPDATE public.profiles SET role = 'admin', updated_at = now() WHERE id = :'uuid';
+          ALTER TABLE public.profiles ENABLE TRIGGER profiles_prevent_role_escalation;
+          COMMIT;
+          SQL
+          echo "== Conferir papel =="
+          $PSQL -v uuid="$ADMIN_UUID" -c "SELECT id, role FROM public.profiles WHERE id = :'uuid';"
