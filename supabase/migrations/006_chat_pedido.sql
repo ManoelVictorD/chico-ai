@@ -26,6 +26,13 @@ begin;
 -- O CHECK de tipo da 003 não inclui 'nova_mensagem' — sem esta extensão o
 -- trigger do §4 falharia (violação de CHECK) e a mensagem não seria salva.
 -- Recria o CHECK com o novo tipo (os 12 originais + 'nova_mensagem').
+-- ATENÇÃO (falha real, E2E 2026-12-06 ~19:22): a lista aqui tem que ser
+-- um SUPERCONJUNTO de todos os tipos que já podem existir na tabela —
+-- inclusive os da 007 ('reclamacao_*', 'reembolso_consentimento',
+-- 'cupom_gerado'). Re-rodar a 006 com a lista curta FALHA: o ADD
+-- CONSTRAINT valida as linhas existentes e as notificações de
+-- reclamação já criadas violam o CHECK estreito. A 007 reaplica a
+-- mesma lista completa logo depois; nenhuma linha fica descoberta.
 
 alter table public.notifications drop constraint if exists notifications_tipo_check;
 alter table public.notifications
@@ -35,7 +42,9 @@ alter table public.notifications
       'saiu_entrega', 'pedido_entregue', 'pedido_cancelado',
       'entrega_disponivel', 'entrega_aceita', 'entrega_retirada',
       'entrega_entregue', 'entrega_cancelada', 'pedido_atualizado',
-      'nova_mensagem'
+      'nova_mensagem',
+      'reclamacao_aberta', 'reclamacao_resolvida', 'reclamacao_padrao',
+      'reclamacao_reaberta', 'reembolso_consentimento', 'cupom_gerado'
     ));
 
 -- ============ 1. Tabela de mensagens do pedido ============
