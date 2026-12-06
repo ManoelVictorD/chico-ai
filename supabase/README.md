@@ -65,24 +65,27 @@ comércios, produtos, pedidos, usuários e favoritos.
   Twilio pago). Registrado como limitação honesta em
   `docs/architecture.md`.
 
-## 6. Monetização (config)
+## 6. Monetização (config) — assinatura mensal (DECIDIDO)
 
-A tabela `app_config` nasce com a chave `monetizacao`:
+A tabela `app_config` tem a chave `monetizacao`. O modelo DECIDIDO pelo
+Manoel (06/12/2026) é a **assinatura mensal de R$ 29, com cobrança
+automática e recorrente** (Mercado Pago Assinaturas). A migration 004 já
+deixa o valor certo:
 
 ```json
-{ "tipo": "a_definir", "valor_mensal_centavos": null, "comissao_percentual": null, "pix_chave_admin": null }
+{ "tipo": "assinatura_mensal", "valor_mensal_centavos": 2900, "comissao_percentual": 0, "pix_admin": null, "mp_preapproval_plan_id": null }
 ```
 
-Só o admin escreve. Para ligar a cobrança (decisão do Manoel):
-
-```sql
-update public.app_config
-set value = '{"tipo":"comissao_por_pedido","valor_mensal_centavos":null,"comissao_percentual":5,"pix_chave_admin":null}'::jsonb
-where key = 'monetizacao';
-```
-
-Ou `assinatura_mensal` com `valor_mensal_centavos` (ex.: 1990 = R$ 19,90)
-e a `pix_chave_admin` para receber.
+- `valor_mensal_centavos`: 2900 = R$ 29/mês (ajustável aqui, sem código).
+- `mp_preapproval_plan_id`: o plano do Mercado Pago (preapproval_plan),
+  criado uma vez pela Edge Function `create-mp-subscription` e gravado
+  aqui (as próximas assinaturas reutilizam o mesmo plano).
+- O comerciante autoriza UMA VEZ (cartão ou Pix Automático) e o valor é
+  debitado todo mês. Se o pagamento falhar, `plano_status` vira
+  `inadimplente` e o `place_order` bloqueia os pedidos automaticamente
+  até regularizar. Cancelamento → `cancelado`.
+- Só o admin escreve. O fluxo completo está na §8 (assinatura) e no
+  `supabase/SCHEMA.md`.
 
 ## 7. Storage
 
@@ -169,3 +172,43 @@ descontada do que o comércio recebe e aparece explícita no checkout.
 para aquele comércio (o cliente paga por Pix ou na entrega) — a
 integração está pronta e documentada; falta só cada comerciante ter a
 conta do Mercado Pago e o admin guardar os segredos no Vault.
+
+## 9. Assinatura mensal do comerciante (Mercado Pago Assinaturas)
+
+A assinatura é o que o comerciante paga ao Chico Aí (R$ 29/mês, cobrança
+automática). Diferente do cartão online (§8), aqui a conta do Mercado
+Pago é a da **Armadaine** (quem recebe é o Manoel) — e quem paga é o
+comerciante. O fluxo:
+
+1. O comerciante clica em "Assinar" no app → `create-mp-subscription`
+   cria o plano (preapproval_plan, R$ 29/mês — uma vez, reutilizado) e a
+   assinatura (preapproval, `pending`, com `external_reference` = id do
+   comércio) e devolve o `init_point`.
+2. O comerciante autoriza no Mercado Pago (cartão ou Pix Automático).
+3. O `mp-subscription-webhook` recebe a autorização e os pagamentos
+   mensais e atualiza `plano_status`/`plano_ate` (ativo/inadimplente/
+   cancelado). Pagamento recusado → `inadimplente` (pedidos bloqueados
+   automaticamente). Cada evento fica em `subscription_events`.
+
+Segredos das funções de assinatura (a conta é a da Armadaine):
+
+```bash
+supabase secrets set MP_ACCESS_TOKEN=<access-token-da-armadaine> \
+  MP_WEBHOOK_SECRET=<segredo-do-webhook-da-armadaine>
+supabase functions deploy create-mp-subscription
+supabase functions deploy mp-subscription-webhook
+```
+
+- `MP_ACCESS_TOKEN`: access token da conta Mercado Pago da Armadaine
+  (a conta que RECEBE a assinatura). Nunca vai para o cliente.
+- `MP_WEBHOOK_SECRET`: segredo do webhook da Armadaine (Mercado Pago →
+  Seu negócio → Configurações → Webhooks) — valida a assinatura
+  HMAC-SHA256 das notificações de assinatura.
+- O `notification_url` da assinatura é
+  `https://<seu-projeto>.supabase.co/functions/v1/mp-subscription-webhook`
+  (configurar no webhook da conta da Armadaine, tópicos
+  `subscription_preapproval` e `subscription_authorized_payment`).
+
+**Sem o MP_ACCESS_TOKEN da Armadaine, a assinatura não pode ser criada**
+(o comerciante fica no `trial` de 30 dias) — a integração está pronta e
+documentada; falta só a credencial da Armadaine nos segredos.
