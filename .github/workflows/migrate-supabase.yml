@@ -16,7 +16,7 @@
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
 #   - Sem entrada: aplica as migrations 001 + 002 + 003 + 004 + 005 + 006 +
-#     007 + 008 + 009 e verifica (RLS, políticas, categorias, funções, bucket).
+#     007 + 008 + 009 + 010 e verifica (RLS, políticas, categorias, funções, bucket).
 #     Seguro re-rodar: as migrations são idempotentes (IF NOT EXISTS /
 #     DROP IF EXISTS / ON CONFLICT) e cada arquivo é transacional
 #     (begin/commit) — falha no meio desfaz o arquivo inteiro.
@@ -71,7 +71,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009
+      - name: Aplicar migrations 001 + 002 + 003 + 004 + 005 + 006 + 007 + 008 + 009 + 010
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -96,6 +96,8 @@ jobs:
           $PSQL -f supabase/migrations/008_promocoes.sql
           echo "== 009_correcoes_e2e_motoboys.sql =="
           $PSQL -f supabase/migrations/009_correcoes_e2e_motoboys.sql
+          echo "== 010_correcoes_recursao_rls_preco.sql =="
+          $PSQL -f supabase/migrations/010_correcoes_recursao_rls_preco.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -170,6 +172,10 @@ jobs:
           $PSQL -c "SELECT count(*) AS trigger_pool FROM pg_trigger WHERE tgname='deliveries_notify_pool';"
           echo "== Policy do motoboy em orders (esperado: 1) =="
           $PSQL -c "SELECT count(*) AS policy_courier_order FROM pg_policies WHERE schemaname='public' AND tablename='orders' AND policyname='orders_select_courier';"
+          echo "== Função is_order_courier (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS fn_courier FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='is_order_courier';"
+          echo "== preco_vigente qualificado (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS pv_qualificado FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='preco_vigente' AND pg_get_functiondef(p.oid) LIKE '%p.preco_centavos%';"
           echo "== Realtime (esperado: 11 tabelas) =="
           $PSQL -c "SELECT count(*) AS realtime_tabelas FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public';"
           $PSQL -c "SELECT tablename FROM pg_publication_tables WHERE pubname='supabase_realtime' AND schemaname='public' ORDER BY tablename;"

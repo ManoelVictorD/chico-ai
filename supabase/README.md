@@ -61,6 +61,13 @@ No SQL Editor do projeto, rode **nesta ordem**:
    (notificação `entrega_disponivel` aos motoboys disponíveis) e policy
    `orders_select_courier` (o motoboy lê o pedido da entrega dele —
    endereço para entregar).
+10. `supabase/migrations/010_correcoes_recursao_rls_preco.sql` —
+    correções do E2E seguinte: `preco_vigente` com a coluna qualificada
+    (o nome da saída colidia com a coluna — 42702 — e nenhum pedido era
+    criado) e a policy do motoboy em `orders` refeita via função
+    `is_order_courier()` SECURITY DEFINER (a policy direta da 009
+    causava recursão infinita de RLS, 42P17, em tudo que tocava pedido +
+    entrega ao mesmo tempo).
 
 Não há seed de comércios: o app nasce vazio e os comércios entram por
 cadastro do próprio comerciante, aprovado pelo admin.

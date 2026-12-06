@@ -155,8 +155,11 @@ declare
   v_promocao_id text;
   v_preco_promo integer;
 begin
-  select preco_centavos into v_preco
-  from public.products where id = p_product_id;
+  -- QUALIFICADO (p.preco_centavos): o nome da coluna de saída é igual ao
+  -- da coluna da tabela — sem o alias, o PL/pgSQL devolve 42702 e o
+  -- place_order nunca cria o pedido (corrigido de fato na 010).
+  select p.preco_centavos into v_preco
+  from public.products p where p.id = p_product_id;
 
   select pr.id,
          case when pr.tipo = 'percentual'

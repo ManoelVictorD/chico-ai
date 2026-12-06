@@ -56,7 +56,7 @@
 - **Auditoria append-only** (`audit_log` — quem, o quê, quando; só a lista de
   colunas alteradas, nunca valores) + `complaint_events` (linha do tempo da
   reclamação) + `subscription_events` (cobrança).
-- **Migrations idempotentes** (`supabase/migrations/001–009`), aplicadas pelo
+- **Migrations idempotentes** (`supabase/migrations/001–010`), aplicadas pelo
   workflow `.github/workflows/migrate-supabase.yml` (manual, via psql no
   pooler). Cada arquivo é transacional (falha desfaz o arquivo inteiro).
   Rollback: restaurar o backup do Supabase (Free tem backup diário) ou
@@ -105,7 +105,7 @@ som de notificação (ver `src/utils/som-notificacao.ts`).
 |---|---|
 | `ci.yml` | Em todo push/PR (testes, lint, build). |
 | `pages.yml` | Deploy do PWA no GitHub Pages (injeta `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` dos Secrets). |
-| `migrate-supabase.yml` | Manual (`workflow_dispatch`, opcional `admin_uuid` para o bootstrap do primeiro admin). Aplica 001–009 + verifica (RLS, políticas, categorias, funções, bucket, GRANTs, Realtime). |
+| `migrate-supabase.yml` | Manual (`workflow_dispatch`, opcional `admin_uuid` para o bootstrap do primeiro admin). Aplica 001–010 + verifica (RLS, políticas, categorias, funções, bucket, GRANTs, Realtime). |
 | `complaint-defaults.yml` | 1×/hora (cron) — chama `apply_complaint_defaults()` (reclamações sem resposta em 2h recebem a opção padrão). |
 
 ## Amarração (como tudo se liga)
