@@ -24,7 +24,14 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npm run build
+      # O build do Vite embute as variáveis no bundle. A URL e a anon key são
+      # públicas por desenho (a proteção real é o RLS); vivem em GitHub Secrets
+      # (nunca no código) e SÓ a anon key vai para o cliente — nunca a service_role.
+      - name: Build (com Supabase)
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3
         with:
