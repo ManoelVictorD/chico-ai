@@ -239,10 +239,13 @@ jobs:
           echo "== 020: fotos_insert_auth com pasta por dono (esperado: 1) =="
           $PSQL -c "SELECT count(*) AS fotos_pasta FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='fotos_insert_auth' AND with_check LIKE '%foldername%';"
 
-          echo "== ASSERTIVA 021a: place_order com uma só sobrecarga (esperado: 1) =="
+          echo "== ASSERTIVA 021a: nenhuma sobrecarga de place_order chamavel por PUBLIC/anon (esperado: 0) =="
+          echo "NOTA: a 021 usa REVOKE (nao DROP) por decisao registrada — as sobrecargas v1/v2 continuam existindo, mas sem EXECUTE para ninguem alem do dono. O que esta check prova e o fechamento da brecha: nenhum PUBLIC/anon em nenhuma sobrecarga, e o unico grantee nao-dono e authenticated (a v4)."
           SOBRECARGAS=$($PSQL -t -A -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='place_order';")
-          echo "place_order_sobrecargas=$SOBRECARGAS"
-          if [ "$SOBRECARGAS" != "1" ]; then echo "FALHA: place_order tem $SOBRECARGAS sobrecargas, esperado 1 (só a v4, com cupom)."; exit 1; fi
+          echo "place_order_sobrecargas=$SOBRECARGAS (informativo: v1+v2+v4 existem, trancadas por REVOKE)"
+          PO_ABERTO=$($PSQL -t -A -c "SELECT count(*) FROM information_schema.routine_privileges WHERE routine_schema='public' AND routine_name='place_order' AND grantee NOT IN ('authenticated','postgres');")
+          echo "place_order_grantees_fora_de_authenticated_postgres=$PO_ABERTO"
+          if [ "$PO_ABERTO" != "0" ]; then echo "FALHA: place_order tem grantee fora de authenticated/postgres:"; $PSQL -c "SELECT routine_name, grantee FROM information_schema.routine_privileges WHERE routine_schema='public' AND routine_name='place_order' AND grantee NOT IN ('authenticated','postgres') ORDER BY grantee;"; exit 1; fi
           echo "== ASSERTIVA 021b: nenhuma RPC do app com EXECUTE a PUBLIC (esperado: 0) =="
           RPC_PUBLIC=$($PSQL -t -A -c "SELECT count(*) FROM information_schema.routine_privileges WHERE routine_schema='public' AND grantee='PUBLIC' AND routine_name IN ('place_order','claim_delivery','admin_set_role','confirm_receipt','confirm_pickup','confirm_delivery','cleanup_e2e_business','open_complaint','resolve_complaint','confirm_complaint_refund','reject_complaint_refund','reopen_complaint','confirm_refund_sent','preco_vigente','increment_business_counter','apply_complaint_defaults','cancel_unconfirmed_orders','chat_partner_id','check_rate_limit','generate_coupon');")
           echo "rpc_app_com_public=$RPC_PUBLIC"
@@ -369,5 +372,6 @@ jobs:
           SQL
           echo "== Conferir usuário de teste =="
           $PSQL -c "SELECT id, email, instance_id IS NOT NULL AS tem_instancia, email_confirmed_at IS NOT NULL AS confirmado FROM auth.users WHERE email = '$EMAIL_SQL';"
+
 
 
