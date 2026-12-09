@@ -72,7 +72,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001–019
+      - name: Aplicar migrations 001–020
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -117,6 +117,8 @@ jobs:
           $PSQL -f supabase/migrations/018_sessoes_ativas.sql
           echo "== 019_support_tickets_created_at.sql =="
           $PSQL -f supabase/migrations/019_support_tickets_created_at.sql
+          echo "== 020_revoke_public_execute.sql (B16/B24) =="
+          $PSQL -f supabase/migrations/020_revoke_public_execute.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -224,6 +226,16 @@ jobs:
           $PSQL -c "SELECT count(*) AS created_at_tickets FROM information_schema.columns WHERE table_schema='public' AND table_name='support_tickets' AND column_name='created_at';"
           echo "== created_at preenchida em support_tickets (esperado: 0 nulos) =="
           $PSQL -c "SELECT count(*) AS nulos FROM public.support_tickets WHERE created_at IS NULL;"
+          echo "== 020: generate_coupon sem EXECUTE a PUBLIC (esperado: 0) =="
+          $PSQL -c "SELECT count(*) AS cupom_public FROM information_schema.routine_privileges WHERE routine_schema='public' AND routine_name='generate_coupon' AND grantee='PUBLIC';"
+          echo "== 020: check_rate_limit só service_role (esperado: service_role) =="
+          $PSQL -c "SELECT grantee FROM information_schema.routine_privileges WHERE routine_schema='public' AND routine_name='check_rate_limit' ORDER BY grantee;"
+          echo "== 020: place_order só authenticated (esperado: authenticated) =="
+          $PSQL -c "SELECT grantee FROM information_schema.routine_privileges WHERE routine_schema='public' AND routine_name='place_order' ORDER BY grantee;"
+          echo "== 020: bucket fotos com limite de tipo/tamanho (esperado: 5242880 + 3 mimes) =="
+          $PSQL -c "SELECT file_size_limit, allowed_mime_types FROM storage.buckets WHERE id='fotos';"
+          echo "== 020: fotos_insert_auth com pasta por dono (esperado: 1) =="
+          $PSQL -c "SELECT count(*) AS fotos_pasta FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='fotos_insert_auth' AND pg_get_expr(polwithcheck, polrelid) LIKE '%foldername%';"
 
       - name: Promover admin (opcional)
         if: ${{ inputs.admin_uuid != '' || inputs.admin_email != '' }}

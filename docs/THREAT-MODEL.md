@@ -60,3 +60,102 @@ pessoas — nenhuma brecha é aceitável.
 - Edge Functions checadas com Deno (`deno check supabase/functions/*/index.ts`).
 - Revisão manual das migrações `001_init.sql` e `002_perfil_mercadopago.sql`
   a cada mudança de RLS.
+- Gate estático de regressão de RLS no CI (`scripts/rls-guard.py`, job
+  `Gate de RLS (A37)`) — falha o PR com tabela sem RLS, `USING (true)`
+  fora de dado público, `SECURITY DEFINER` sem `search_path` ou sem check
+  de autorização (e sem `REVOKE` de PUBLIC), ou segredo em código de cliente.
+
+## Auditoria dupla 09/12 — passada 2 (re-auditoria independente, seção B)
+
+Verificação feita por leitura direta das migrations 001–019 e das 6 Edge
+Functions (código lido via API, não por resumo):
+
+- **B14 (RLS por operação):** verificado — todas as 28 tabelas têm
+  `ENABLE ROW LEVEL SECURITY` e políticas por operação (SELECT com USING,
+  INSERT com WITH CHECK, UPDATE com USING + WITH CHECK, DELETE com USING;
+  as `FOR ALL` têm USING e WITH CHECK). Os 3 `USING (true)` são só SELECT
+  em dado público por desenho: `app_config`, `categories`, `events`.
+- **B15 (grants):** verificado — nenhum `GRANT ... TO public` em tabela;
+  `anon` só tem SELECT no catálogo público (`categories`, `promotions`).
+- **B16 (SECURITY DEFINER):** **ACHADO E CORRIGIDO (migração 020).** O
+  Postgres concede EXECUTE a PUBLIC em função nova por padrão, e nenhuma
+  migration anterior fazia `REVOKE EXECUTE FROM public` — todas as 41
+  funções SECURITY DEFINER eram chamáveis via RPC por qualquer um com a
+  anon key. O caso grave: `generate_coupon()` não tem check de autorização
+  interno e insere cupom ativo para qualquer cliente/comércio/valor
+  passado — qualquer anônimo poderia cunhar cupom de desconto. As demais
+  funções sensíveis têm check interno (`place_order`, `admin_set_role`,
+  `resolve_complaint` etc. conferem `auth.uid()`/`is_admin()`), então não
+  eram exploráveis, mas o EXECUTE a PUBLIC violava a baseline. A 020 faz
+  o REVOKE de PUBLIC em todas e o GRANT só ao papel que precisa
+  (`authenticated` para as RPCs de usuário; `anon, authenticated` para
+  preço vigente, contador e as duas manutenções agendadas; `service_role`
+  para `check_rate_limit`). Mantêm PUBLIC só as auxiliares de política
+  RLS — `is_admin()`, `is_business_owner()`, `is_order_courier()` —
+  exceção documentada da B16.
+- **B16 — `check_rate_limit`:** antes era `anon, authenticated,
+  service_role` e a chave é fornecida pelo chamador — qualquer um podia
+  encher o balde de outro usuário e travar as operações dele com 429. A
+  020 restringe a `service_role` (só as Edge Functions chamam, com o
+  cliente admin).
+- **B17 (views):** N/A — nenhuma view criada nas migrations.
+- **B18 (autorização):** verificado em parte — nenhum papel/permissão é
+  lido de `user_metadata` (só dado de perfil: nome, telefone, endereço,
+  nos triggers de signup); papel vive em `profiles` + `is_admin()`.
+  **Tensão registrada, NÃO alterada nesta passada:** a baseline exige
+  `aal2` nas políticas de tabelas sensíveis, mas o MFA do admin é
+  opcional por decisão do Manoel (ver `src/lib/mfa.ts`: sem bloqueio de
+  acesso para não haver risco de lockout; a cobrança do MFA é processo e
+  ele decide se vira obrigatório). Exigir `aal2` no RLS antes de o admin
+  estar inscrito no TOTP trancaria o próprio admin para fora — por isso
+  a exigência de `aal2` depende de decisão dele (inscrever o MFA e só
+  então endurecer as políticas). Item para ele decidir, não exceção.
+- **B19 ext. (JWT):** verificado — nenhuma verificação manual de JWT no
+  código próprio (sem `jsonwebtoken`/`jose`, sem leitura de `alg`); as
+  Edge Functions usam `admin.auth.getUser(token)` (SDK oficial); nenhum
+  `getSession()` no servidor. `send-push` só aceita o header
+  `Authorization: Bearer <service_role>` conferido no código.
+- **B24 (Storage):** **ACHADO E CORRIGIDO (migração 020).** O bucket
+  `fotos` é público por desenho (foto de produto), mas a política de
+  INSERT aceitava qualquer arquivo de qualquer usuário autenticado — sem
+  pasta por dono, sem extensão, sem limite de tipo/tamanho. A 020 aperta:
+  INSERT só na pasta do próprio usuário (`storage.foldername(name)`),
+  só imagem (`jpg/jpeg/png/webp`) e o bucket ganha `file_size_limit`
+  (5 MB) + `allowed_mime_types`. O app não faz upload (fotos são URL
+  externa em v1), então nada quebra.
+- **B26 (Edge Functions):** verificado — `create-mp-preference`,
+  `create-mp-subscription` e `mp-refund` autenticam com `getUser(token)`
+  no início e o `user_id` vem do token (nunca do body); o pedido/comércio
+  é conferido contra `user.id` antes de qualquer ação. `send-push` só com
+  service_role. Webhooks autorizam por HMAC (B27). Não há
+  `supabase/config.toml` no repo — o `verify_jwt` é gerenciado no
+  dashboard, não verificável por API.
+- **B27 (webhook MP):** verificado — manifesto canônico
+  `id:{data.id};request-id:{x-request-id};ts:{ts};`, HMAC-SHA256 com o
+  segredo do webhook, comparação em tempo constante, sem assinatura
+  válida → 401 sem processar nada, falha transitória no MP → 500 (o MP
+  reenvia), pagamento reconsultado na API do MP antes de liberar
+  qualquer benefício (o status do body nunca é confiável), idempotência
+  (não reescreve o mesmo pagamento).
+- **B28 (jobs agendados):** não há `pg_cron`/`pg_net`/Database Webhook
+  nas migrations. Os dois agendamentos são workflows do GitHub Actions
+  (`complaint-defaults`, `cancelamento-automatico`, 1×/hora e a cada
+  5 min) que chamam as RPCs de manutenção com a anon key — documentado
+  no cabeçalho de cada workflow (funções sem parâmetro, só processam
+  item vencido/encalado).
+- **B31 (IDs de pagamento):** verificado — **não há SDK Node do Mercado
+  Pago no repo** (as Edge Functions usam `fetch` REST direto), então a
+  CVE-2026-76842 (SDK ≤ 3.4.0) não se aplica como SDK; a validação
+  existe no app: o identificador do webhook vai com
+  `encodeURIComponent` na URL e a propriedade é conferida pela assinatura
+  HMAC do comerciante antes de resolver; no reembolso o `mp_payment_id`
+  vem do banco (gravado a partir da API do MP) e a propriedade do pedido
+  é conferida contra `user.id`.
+- **A37 (gate de RLS no CI):** **ACHADO E CORRIGIDO.** Não existia gate
+  estático no CI — a verificação de RLS vivia só no workflow manual
+  `migrate-supabase.yml` (pós-deploy). Criado `scripts/rls-guard.py`
+  (stdlib, sem dependência) + job `Gate de RLS (A37)` no CI, que falha
+  o PR com os 5 tipos de regressão da baseline. Testado localmente: passa
+  nas migrations 001–020 e reprova uma migration sintética com os 4
+  tipos de violação (tabela sem RLS, `USING (true)`, DEFINER sem
+  search_path, DEFINER sem check e sem REVOKE).

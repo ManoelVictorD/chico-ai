@@ -207,3 +207,22 @@ jobs:
           inputs: .github/workflows/
           advanced-security: false
           online-audits: false
+
+  rls-guard:
+    name: Gate de RLS (A37)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      # A37 — gate estático de regressão de RLS (baseline v2.4): falha o
+      # PR quando uma migration cria tabela sem ENABLE ROW LEVEL SECURITY,
+      # usa USING (true) fora de dado público documentado, define função
+      # SECURITY DEFINER sem search_path fixo ou sem check de autorização
+      # (e sem REVOKE de PUBLIC), ou quando segredo de servidor aparece
+      # em código de cliente. Só stdlib, sem dependência nova.
+      - name: Gate de regressão de RLS (A37)
+        run: python3 scripts/rls-guard.py --root .
