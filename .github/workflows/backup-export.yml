@@ -54,6 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
@@ -95,18 +97,24 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # Sem persist-credentials no checkout (artipacked): o push usa o
+      # token explicitamente na URL. As variáveis DATA/TAMANHO/SHA já estão
+      # no ambiente (exportadas via $GITHUB_ENV no passo anterior) e
+      # RUN_URL usa as variáveis automáticas do runner — nenhuma
+      # interpolação ${{ }} dentro do run: (template-injection).
       - name: Registrar o resultado em docs/backup-registros.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          DATA="${{ env.DATA }}"
-          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           printf '| %s | sucesso | %s bytes | `%s` | [run](%s) |\n' \
-            "$DATA" "${{ env.TAMANHO }}" "${{ env.SHA }}" "$RUN_URL" \
+            "$DATA" "$TAMANHO" "$SHA" "$RUN_URL" \
             >> docs/backup-registros.md
           git config user.name "Manoel Victor Duarte"
           git config user.email "victorduarterabelo@gmail.com"
           git add docs/backup-registros.md
           git diff --cached --quiet && echo "Nada a registrar." && exit 0
           git commit -m "backup: registro da exportação de $DATA (sucesso)"
-          git push
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
 

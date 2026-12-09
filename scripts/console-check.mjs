@@ -233,6 +233,17 @@ async function main() {
       // CSP/segurança, qualquer outro aviso de renderização — continua
       // falhando. As ignoradas são listadas no log, nunca escondidas.
       const RENDERING_NOISE = /swiftshader|software webgl|GL Driver Message/i;
+      // Ruído do NAVEGADOR (não do site): o Chrome registra no domínio
+      // Log uma entrada informativa quando a página adia o banner de
+      // instalação do PWA (`beforeinstallprompt.preventDefault()` com
+      // `prompt()` posterior no botão "Instalar o app", em src/App.tsx).
+      // É o comportamento pretendido do app — remover o adiamento
+      // quebraria o botão de instalar — e nenhuma mudança no site
+      // elimina a mensagem (ela é emitida pelo navegador, não por
+      // código do site; o app nunca chama console.* aqui). A exclusão
+      // é estreita e explícita: só entradas do domínio Log com source
+      // 'other' e este texto; todo o resto continua falhando.
+      const BANNER_NOISE = /beforeinstallpromptevent\.preventDefault\(\)/i;
 
       cdp.on(
         'Runtime.consoleAPICalled',
@@ -259,6 +270,10 @@ async function main() {
           // que também aparecem no console do DevTools — é o que garante
           // que nada passe batido (ex.: diretiva ignorada via <meta>).
           if (e.source === 'rendering' && RENDERING_NOISE.test(e.text ?? '')) {
+            skipped.push({ source: `log:${e.source}`, level: e.level ?? 'info', text: e.text ?? '' });
+            return;
+          }
+          if (e.source === 'other' && BANNER_NOISE.test(e.text ?? '')) {
             skipped.push({ source: `log:${e.source}`, level: e.level ?? 'info', text: e.text ?? '' });
             return;
           }
@@ -326,7 +341,7 @@ async function main() {
 
       console.log(`\nURL verificada: ${url}`);
       if (skipped.length > 0) {
-        console.log(`Avisos de renderização por software ignorados (ruído do ambiente, sem GPU — ver scripts/console-check.mjs): ${skipped.length}`);
+        console.log(`Entradas do navegador ignoradas (ruído do ambiente, não do site — ver scripts/console-check.mjs): ${skipped.length}`);
         for (const m of skipped) {
           console.log(`  [ignorado] [${m.level}] (${m.source}) ${m.text}`);
         }

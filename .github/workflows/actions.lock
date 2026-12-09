@@ -19,6 +19,8 @@ workflows:
     '.github/workflows/backup-export.yml':
         - 'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09'
         - 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
+    '.github/workflows/cancelamento-automatico.yml': []
+    '.github/workflows/complaint-defaults.yml': []
     '.github/workflows/ci.yml':
         - 'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09'
         - 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020'
