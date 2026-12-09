@@ -64,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Instalar Semgrep
-        run: pipx install semgrep==1.188.0 || pip install --break-system-packages semgrep==1.188.0
+        run: pipx install semgrep==1.188.0
       - name: Semgrep — varredura SAST (ERROR bloqueia) + SARIF
         run: semgrep scan --config auto --severity ERROR --error --sarif --output semgrep.sarif --exclude node_modules --exclude dist --exclude package-lock.json --exclude target --exclude .pio --exclude coverage
       - name: Enviar SARIF ao code scanning
@@ -90,6 +90,29 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
+
+  codeql:
+    name: CodeQL (security-extended)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      # A19/A30 — CodeQL com a suíte security-extended: segundo motor de
+      # SAST (além do Semgrep) e a ferramenta que o OSSF Scorecard
+      # reconhece no check SAST (o Semgrep via pip não era detectado).
+      - name: Inicializar CodeQL (security-extended)
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - name: Analisar com CodeQL
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:javascript-typescript"
 
   dependency-review:
     name: Dependency review (PRs)
