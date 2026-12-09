@@ -15,7 +15,7 @@
 # (SUPABASE_DB_PASSWORD).
 #
 # COMO USAR (Actions → Migrar Supabase → Run workflow):
-#   - Sem entrada: aplica as migrations 001–019 e verifica (RLS, políticas, categorias, funções, bucket).
+#   - Sem entrada: aplica as migrations 001–021 e verifica (RLS, políticas, categorias, funções, bucket).
 #     Seguro re-rodar: as migrations são idempotentes (IF NOT EXISTS /
 #     DROP IF EXISTS / ON CONFLICT) e cada arquivo é transacional
 #     (begin/commit) — falha no meio desfaz o arquivo inteiro.
@@ -72,7 +72,7 @@ jobs:
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Aplicar migrations 001–020
+      - name: Aplicar migrations 001–021
         env:
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
@@ -119,6 +119,8 @@ jobs:
           $PSQL -f supabase/migrations/019_support_tickets_created_at.sql
           echo "== 020_revoke_public_execute.sql (B16/B24) =="
           $PSQL -f supabase/migrations/020_revoke_public_execute.sql
+          echo "== 021_revoke_explicito_b16.sql (B16: resíduos da 020) =="
+          $PSQL -f supabase/migrations/021_revoke_explicito_b16.sql
           echo "Migrations aplicadas."
 
       - name: Verificar (RLS, políticas, categorias, funções, bucket)
@@ -235,7 +237,20 @@ jobs:
           echo "== 020: bucket fotos com limite de tipo/tamanho (esperado: 5242880 + 3 mimes) =="
           $PSQL -c "SELECT file_size_limit, allowed_mime_types FROM storage.buckets WHERE id='fotos';"
           echo "== 020: fotos_insert_auth com pasta por dono (esperado: 1) =="
-          $PSQL -c "SELECT count(*) AS fotos_pasta FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='fotos_insert_auth' AND pg_get_expr(polwithcheck, polrelid) LIKE '%foldername%';"
+          $PSQL -c "SELECT count(*) AS fotos_pasta FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname='fotos_insert_auth' AND with_check LIKE '%foldername%';"
+
+          echo "== ASSERTIVA 021a: place_order com uma só sobrecarga (esperado: 1) =="
+          SOBRECARGAS=$($PSQL -t -A -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='place_order';")
+          echo "place_order_sobrecargas=$SOBRECARGAS"
+          if [ "$SOBRECARGAS" != "1" ]; then echo "FALHA: place_order tem $SOBRECARGAS sobrecargas, esperado 1 (só a v4, com cupom)."; exit 1; fi
+          echo "== ASSERTIVA 021b: nenhuma RPC do app com EXECUTE a PUBLIC (esperado: 0) =="
+          RPC_PUBLIC=$($PSQL -t -A -c "SELECT count(*) FROM information_schema.routine_privileges WHERE routine_schema='public' AND grantee='PUBLIC' AND routine_name IN ('place_order','claim_delivery','admin_set_role','confirm_receipt','confirm_pickup','confirm_delivery','cleanup_e2e_business','open_complaint','resolve_complaint','confirm_complaint_refund','reject_complaint_refund','reopen_complaint','confirm_refund_sent','preco_vigente','increment_business_counter','apply_complaint_defaults','cancel_unconfirmed_orders','chat_partner_id','check_rate_limit','generate_coupon');")
+          echo "rpc_app_com_public=$RPC_PUBLIC"
+          if [ "$RPC_PUBLIC" != "0" ]; then echo "FALHA: $RPC_PUBLIC RPC(s) do app ainda com EXECUTE a PUBLIC:"; $PSQL -c "SELECT routine_name FROM information_schema.routine_privileges WHERE routine_schema='public' AND grantee='PUBLIC' AND routine_name IN ('place_order','claim_delivery','admin_set_role','confirm_receipt','confirm_pickup','confirm_delivery','cleanup_e2e_business','open_complaint','resolve_complaint','confirm_complaint_refund','reject_complaint_refund','reopen_complaint','confirm_refund_sent','preco_vigente','increment_business_counter','apply_complaint_defaults','cancel_unconfirmed_orders','chat_partner_id','check_rate_limit','generate_coupon') ORDER BY routine_name;"; exit 1; fi
+          echo "== ASSERTIVA 021c: check_rate_limit só service_role (esperado: 0 outros grantees além de service_role/postgres) =="
+          CRL_OUTROS=$($PSQL -t -A -c "SELECT count(*) FROM information_schema.routine_privileges WHERE routine_schema='public' AND routine_name='check_rate_limit' AND grantee NOT IN ('service_role','postgres');")
+          echo "check_rate_limit_outros_grantees=$CRL_OUTROS"
+          if [ "$CRL_OUTROS" != "0" ]; then echo "FALHA: check_rate_limit tem grantee além de service_role/postgres:"; $PSQL -c "SELECT grantee FROM information_schema.routine_privileges WHERE routine_schema='public' AND routine_name='check_rate_limit' ORDER BY grantee;"; exit 1; fi
 
       - name: Promover admin (opcional)
         if: ${{ inputs.admin_uuid != '' || inputs.admin_email != '' }}
@@ -354,4 +369,5 @@ jobs:
           SQL
           echo "== Conferir usuário de teste =="
           $PSQL -c "SELECT id, email, instance_id IS NOT NULL AS tem_instancia, email_confirmed_at IS NOT NULL AS confirmado FROM auth.users WHERE email = '$EMAIL_SQL';"
+
 
