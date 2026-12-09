@@ -65,7 +65,9 @@ jobs:
   migrate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
@@ -340,3 +342,4 @@ jobs:
           SQL
           echo "== Conferir usuário de teste =="
           $PSQL -c "SELECT id, email, instance_id IS NOT NULL AS tem_instancia, email_confirmed_at IS NOT NULL AS confirmado FROM auth.users WHERE email = '$EMAIL_SQL';"
+

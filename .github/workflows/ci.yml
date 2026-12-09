@@ -1,3 +1,9 @@
+# CI do Chico Aí — testes + build + segurança.
+#
+# Todas as Actions de terceiros são fixadas por SHA (baseline A17) — os
+# SHAs foram verificados na API do GitHub em 2026-12-09 e o Dependabot
+# propõe PR quando sai versão nova. O lockfile
+# `.github/workflows/actions.lock` trava cada Action e suas transitivas.
 name: CI
 
 on:
@@ -14,12 +20,13 @@ jobs:
     name: Testes + build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 24.22.3
           cache: npm
       - run: npm ci
       - name: Lint (ESLint)
@@ -30,9 +37,7 @@ jobs:
       - run: npm run build
       # Auditoria BLOQUEANTE em alta/crítica (decisão do mantenedor, 06/12/2026):
       # o CI falha se o npm audit encontrar vulnerabilidade HIGH ou CRITICAL.
-      # Low/moderate continuam só como aviso (não travam). Stack já nascida
-      # limpa: vite 6.4.6, vitest 3.2.7, vite-plugin-pwa 1.3.0, override
-      # tinypool 2.2.0 (ver docs/THREAT-MODEL.md — riscos aceitos).
+      # Low/moderate continuam só como aviso (não travam).
       - name: Auditoria de dependências (npm audit)
         run: npm audit --audit-level=high
 
@@ -40,32 +45,44 @@ jobs:
     name: Gitleaks (histórico completo)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_VERSION: 8.28.0
 
   semgrep:
     name: Semgrep (SAST)
     runs-on: ubuntu-latest
+    permissions:
+      security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Instalar Semgrep
         run: pipx install semgrep==1.188.0 || pip install --break-system-packages semgrep==1.188.0
-      - name: Semgrep — varredura SAST (ERROR bloqueia)
-        run: semgrep scan --config auto --severity ERROR --error --exclude node_modules --exclude dist --exclude package-lock.json --exclude target --exclude .pio --exclude coverage
+      - name: Semgrep — varredura SAST (ERROR bloqueia) + SARIF
+        run: semgrep scan --config auto --severity ERROR --error --sarif --output semgrep.sarif --exclude node_modules --exclude dist --exclude package-lock.json --exclude target --exclude .pio --exclude coverage
+      - name: Enviar SARIF ao code scanning
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: semgrep.sarif
 
   trivy:
     name: Trivy (dependências)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Trivy — varredura do repositório
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -73,3 +90,97 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
+
+  dependency-review:
+    name: Dependency review (PRs)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Dependency review (HIGH/CRITICAL bloqueiam o PR)
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  lockfile:
+    name: Verificar actions.lock
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Instalar gh actions-lock
+        run: gh extension install github/gh-actions-lock --pin v0.5.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verificar lockfile
+        run: gh actions-lock --verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  console:
+    name: Console silencioso (A39)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.22.3
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Instalar dependências (npm)
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # A39 — o console tem que estar TOTALMENTE silencioso (zero
+      # mensagens de qualquer nível). O script sobe o site construído e
+      # o abre no Chrome pré-instalado do runner, pilotado via CDP com
+      # o WebSocket nativo do Node 24 (scripts/console-check.mjs) — SEM
+      # dependência nova: o `npm install playwright` travou o
+      # sankey-vivo num check de segurança do sistema (08/12/2026), por
+      # isso a rota é o navegador do runner. Sem Chrome pré-instalado o
+      # script aborta com exit 2 e mensagem clara (nada é instalado).
+      # O preview liga em 127.0.0.1 explícito: o padrão `localhost` do
+      # Vite pode ligar só no IPv6 e o curl em 127.0.0.1 falha.
+      # Sem as variáveis do Supabase o app mostra a tela de
+      # "configuração pendente" (ver src/lib/supabase.ts) — estática,
+      # sem nenhuma chamada de rede nem log de console.
+      - name: Console silencioso (A39)
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/chico-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          trap 'kill $PREVIEW_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -fsS -o /dev/null http://127.0.0.1:4173/chico-ai/ && break
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:4173/chico-ai/
+          node scripts/console-check.mjs --url http://127.0.0.1:4173/chico-ai/
+
+  zizmor:
+    name: Zizmor (auditoria dos workflows)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Auditar workflows com zizmor
+        uses: zizmorcore/zizmor-action@bd12b495c90993a4301c73398142281a61499af3 # v0.9.0
+        with:
+          inputs: .github/workflows/
+          advanced-security: false
+          online-audits: false

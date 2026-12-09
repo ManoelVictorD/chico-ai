@@ -53,7 +53,7 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Instalar cliente PostgreSQL
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
@@ -86,7 +86,7 @@ jobs:
           echo "Dump OK: $TAMANHO bytes, sha256 $SHA"
 
       - name: Guardar o artefato (retenção 7 dias)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: backup-chico-ai-${{ env.DATA }}
           path: |
@@ -96,7 +96,6 @@ jobs:
           if-no-files-found: error
 
       - name: Registrar o resultado em docs/backup-registros.md
-        continue-on-error: true # o registro nunca pode quebrar o backup
         run: |
           set -euo pipefail
           DATA="${{ env.DATA }}"
@@ -110,3 +109,4 @@ jobs:
           git diff --cached --quiet && echo "Nada a registrar." && exit 0
           git commit -m "backup: registro da exportação de $DATA (sucesso)"
           git push
+
