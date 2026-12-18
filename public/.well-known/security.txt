@@ -1,0 +1,5 @@
+Contact: mailto:victorduarterabelo@gmail.com
+Expires: 2027-12-18T00:00:00.000Z
+Preferred-Languages: pt-BR, en
+Canonical: https://manoelvictord.github.io/chico-ai/.well-known/security.txt
+Policy: https://github.com/ManoelVictorD/chico-ai/blob/main/SECURITY.md

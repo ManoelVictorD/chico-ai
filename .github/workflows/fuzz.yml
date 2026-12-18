@@ -1,0 +1,36 @@
+# Fuzzing/property-based (baseline A46) — fast-check sobre as funções
+# puras e parsers de entrada (dinheiro, Pix, carrinho, busca, horários,
+# validação zod). Roda no CI a cada push/PR e semanalmente com a suíte
+# completa de fuzz; invariante quebrado = job vermelho.
+name: Fuzz (fast-check)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 8 * * 0" # domingo 08:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz das funções puras/parsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - run: npm ci
+      - name: Fuzz (fast-check, seeds do vitest)
+        run: npx vitest run tests/fuzz.test.ts

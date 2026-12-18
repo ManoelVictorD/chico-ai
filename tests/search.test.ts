@@ -78,3 +78,12 @@ describe('searchBusinesses', () => {
     expect(searchBusinesses(list, CATEGORIES, '')).toHaveLength(2);
   });
 });
+
+describe('busca multipalavra exige TODAS as palavras (mutante morto 18/12/2026)', () => {
+  it('palavra ausente elimina o resultado mesmo com outra presente', () => {
+    const padaria = business({});
+    expect(matchesQuery(padaria, 'Padaria', 'padaria miguel')).toBe(true);
+    expect(matchesQuery(padaria, 'Padaria', 'padaria inexistente')).toBe(false);
+    expect(searchBusinesses([padaria], CATEGORIES, 'padaria inexistente')).toHaveLength(0);
+  });
+});

@@ -57,5 +57,14 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.{ts,tsx}'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      include: ['src/lib/**/*.ts', 'src/api/validation.ts'],
+      // Ratchet medido na elevação de 18/12/2026 (piso A82): piso
+      // logo abaixo do medido — só sobe, nunca desce. Meta registrada
+      // em docs/MATRIZ-TESTES.md: linhas/funções >= 90, branches >= 85.
+      thresholds: { lines: 89, functions: 90, branches: 75, statements: 85 },
+    },
   },
 });

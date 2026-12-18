@@ -1,0 +1,89 @@
+# Monitoramento de uptime do Chico Aí (baseline A28 — gratuito,
+# sem serviço externo).
+#
+# POR QUE ESTE WORKFLOW EXISTE: sem monitoramento, uma queda do site no
+# GitHub Pages só é percebida quando alguém reclama. A baseline (A28)
+# exige uptime monitorado com alerta chegando ao Manoel. A alternativa
+# gratuita é este check agendado no GitHub Actions — sem UptimeRobot, sem
+# plano pago.
+#
+# O QUE ELE FAZ (toda hora, sem custo):
+#   1. Site publicado — GET https://manoelvictord.github.io/chico-ai/
+#      (espera 200).
+#   2. Documento principal — GET .../assets/index-*.js não é estável (o hash
+#      muda a cada build), então o segundo check baixa o HTML e confirma que
+#      ele referencia o bundle JS e o CSS compilado (prova que o conteúdo
+#      carrega, não só que o servidor responde).
+# SE ALGUM CHECK FALHAR: o job falha (visível em Actions + e-mail do GitHub)
+# E abre uma issue "Monitoramento: Chico Aí fora do ar" (só uma por
+# vez — se já houver uma aberta com o mesmo título, não duplica).
+#
+# O QUE ELE NÃO COBRE (registrado com honestidade): o check prova que o
+# site responde e que o HTML referencia os assets — não prova que o React
+# monta a tela (isso é verificado visualmente a cada release, ver
+# THREAT-MODEL §10) nem que o localStorage do usuário está íntegro (dado
+# local, fora do alcance de qualquer monitoramento remoto).
+#
+# SEGURANÇA: nenhuma credencial — só GETs públicos. Sem `uses:` (nenhuma
+# Action de terceiros), então nada a fixar por SHA (baseline A17); o
+# workflow consta no `.github/workflows/actions.lock` com lista vazia
+# (registro de que foi considerado, não esquecido). Permissões mínimas
+# (contents: read + issues: write só para abrir a issue de alerta).
+name: Monitoramento (uptime)
+
+on:
+  schedule:
+    - cron: "0 * * * *" # toda hora
+  workflow_dispatch: # manual, para testar
+
+permissions:
+  contents: read
+  issues: write # só para abrir a issue de alerta quando um check falha
+
+jobs:
+  uptime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Site publicado responde 200
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://manoelvictord.github.io/chico-ai/)
+          echo "Pages: HTTP $code"
+          test "$code" = "200"
+
+      - name: HTML referencia o bundle JS e o CSS compilado
+        run: |
+          html=$(curl -s --max-time 15 https://manoelvictord.github.io/chico-ai/)
+          echo "$html" | grep -q 'assets/index-.*\.js' || { echo "bundle JS não referenciado"; exit 1; }
+          echo "$html" | grep -q 'assets/index-.*\.css' || { echo "CSS compilado não referenciado"; exit 1; }
+          echo "$html" | grep -q 'Content-Security-Policy' || { echo "CSP via meta ausente"; exit 1; }
+          echo "HTML OK: bundle JS + CSS + CSP presentes"
+
+      - name: Sem frame-ancestors na meta CSP (baseline A39)
+        run: |
+          html=$(curl -s --max-time 15 https://manoelvictord.github.io/chico-ai/)
+          # A diretiva só vale dentro da meta CSP — o comentário HTML que
+          # proíbe frame-ancestors menciona o termo e NÃO pode disparar o
+          # alerta, então o teste olha só o conteúdo da meta (com as
+          # quebras de linha achatadas, porque a tag ocupa várias linhas).
+          csp=$(echo "$html" | tr '\n' ' ' | grep -o 'http-equiv="Content-Security-Policy"[^>]*' || true)
+          if echo "$csp" | grep -q 'frame-ancestors'; then
+            echo "frame-ancestors presente na meta CSP — a diretiva só vale por header e o navegador emite mensagem no console (A39: console totalmente silencioso)"
+            exit 1
+          fi
+          echo "A39 OK: nenhum frame-ancestors na meta CSP"
+
+      - name: Abrir issue de alerta (se ainda não houver uma aberta)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          titulo="Monitoramento: Chico Aí fora do ar"
+          # --repo é obrigatório: este workflow não faz checkout, então o
+          # `gh` não tem repositório git local para descobrir o repo.
+          abertas=$(gh issue list --repo "$GITHUB_REPOSITORY" --search "$titulo in:title state:open" --json number --jq 'length')
+          if [ "$abertas" = "0" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$titulo" --body "O monitoramento horário falhou em $(date -u +%Y-%m-%dT%H:%M:%SZ). Ver o run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Checar: GitHub Pages e o workflow Deploy Pages. Fechar a issue quando o site voltar (o próximo run verde confirma)."
+          else
+            echo "Já existe uma issue aberta de alerta — sem duplicar."
+          fi

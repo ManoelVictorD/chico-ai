@@ -29,6 +29,7 @@ permissions:
 jobs:
   cancelar-sem-confirmacao:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Cancelar pedidos sem confirmação há mais de 15 minutos
         env:

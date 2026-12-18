@@ -25,6 +25,9 @@
   --color-primary-container: #cce5f3;
   --color-on-primary-container: #004165;
   --color-primary-dark: #005a8c;
+  /* Texto/links sobre fundos claros: #007bc1 mede 4,27:1 (axe serious);
+     este tom da mesma família mede >=4,77:1 (AA) — elevação 18/12/2026. */
+  --color-primary-text: #006da8;
   --color-secondary: #00913c;
   --color-on-secondary: #ffffff;
   --color-secondary-container: #cce9d8;

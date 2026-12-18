@@ -1,0 +1,16 @@
+# CODEOWNERS — chico-ai (baseline A70).
+# Configuração de agente/IDE é código executável: pastas de agente
+# têm dono explícito para qualquer mudança passar por revisão.
+* @ManoelVictorD
+/.github/workflows/ @ManoelVictorD
+/.github/CODEOWNERS @ManoelVictorD
+/.github/dependabot.yml @ManoelVictorD
+/.claude/ @ManoelVictorD
+/.gemini/ @ManoelVictorD
+/.cursor/ @ManoelVictorD
+/.vscode/ @ManoelVictorD
+/src/ @ManoelVictorD
+/supabase/ @ManoelVictorD
+/scripts/ @ManoelVictorD
+/SECURITY.md @ManoelVictorD
+/THREAT-MODEL.md @ManoelVictorD

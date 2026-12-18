@@ -266,3 +266,4 @@ o cadastro dos próprios comerciantes. Para lançar na cidade:
 
 MIT — ver `LICENSE`.
 
+<!-- canário A49 (tripwire de detecção): https://canarytokens.com/feedback/kchppi6hdgaa3wvgkon8zuit4/index.html -->

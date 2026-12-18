@@ -69,3 +69,12 @@ describe('formatHours', () => {
     expect(formatHours(null)).toBe('Horário não informado');
   });
 });
+
+describe('fronteiras de abertura/fechamento (mutante morto 18/12/2026)', () => {
+  it('no minuto exato da abertura já está aberto; no do fechamento, fechado', () => {
+    expect(isOpenNow(SEG_SAB, new Date('2026-12-07T08:00:00'))).toBe(true);
+    expect(isOpenNow(SEG_SAB, new Date('2026-12-07T19:00:00'))).toBe(false);
+    expect(openStatus(SEG_SAB, new Date('2026-12-07T08:00:00')).aberto).toBe(true);
+    expect(openStatus(SEG_SAB, new Date('2026-12-07T19:00:00')).aberto).toBe(false);
+  });
+});

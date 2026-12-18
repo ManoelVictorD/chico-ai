@@ -1,0 +1,5 @@
+{
+ "paths": ["dist"],
+ "maxBytes": 1281701,
+ "nota": "medido 1114523 bytes na elevacao 18/12/2026 +15% (ratchet A86); meta reduzir bundle (leaflet/supabase) registrada na matriz"
+}

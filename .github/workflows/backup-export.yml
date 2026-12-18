@@ -20,8 +20,9 @@
 # recebe por PGPASSWORD). O artefato inclui o dump + um schema-only em
 # texto (para inspeção) + metadados (data, tamanho, sha256).
 #
-# REGISTRO: cada run bem-sucedido (ou falho) deixa uma linha em
-# docs/backup-registros.md (commit automático pelo próprio workflow,
+# REGISTRO: cada run bem-sucedido deixa uma linha em
+# docs/backup-registros.md NA BRANCH backup-registros (a main é
+# protegida; commit automático pelo próprio workflow com GITHUB_TOKEN,
 # best-effort — se o commit falhar, o backup em si NÃO falha: o artefato
 # e o log do run continuam sendo o registro). O workflow também FALHA
 # (exit 1) se o pg_dump falhar ou gerar arquivo vazio — backup quebrado
@@ -54,6 +55,7 @@ jobs:
     permissions:
       contents: write # só para commitar a linha de registro em docs/backup-registros.md
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,24 +101,36 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # Sem persist-credentials no checkout (artipacked): o push usa o
-      # token explicitamente na URL. As variáveis DATA/TAMANHO/SHA já estão
-      # no ambiente (exportadas via $GITHUB_ENV no passo anterior) e
-      # RUN_URL usa as variáveis automáticas do runner — nenhuma
-      # interpolação ${{ }} dentro do run: (template-injection).
-      - name: Registrar o resultado em docs/backup-registros.md
+      # REGISTRO NA BRANCH DEDICADA backup-registros (correção 18/12/2026):
+      # a main é protegida e o push direto do registro falhava todo dia
+      # (workflow vermelho no HEAD). O registro agora vive na branch
+      # órfã backup-registros, empurrada com o GITHUB_TOKEN do próprio
+      # workflow (contents: write só neste job) — nenhum secret novo é
+      # necessário (BACKUP_REGISTRO_PAT não existe nem precisa existir).
+      # Sem persist-credentials no checkout (artipacked): fetch/push usam
+      # o token explicitamente na URL. Nenhuma interpolação ${{ }} dentro
+      # do run: (template-injection).
+      - name: Registrar o resultado na branch backup-registros
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          REMOTO="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name "Manoel Victor Duarte"
+          git config user.email "victorduarterabelo@gmail.com"
+          if git fetch "$REMOTO" backup-registros:refs/remotes/origin/backup-registros 2>/dev/null; then
+            git checkout -B backup-registros refs/remotes/origin/backup-registros
+          else
+            git checkout --orphan backup-registros
+            git rm -rf . >/dev/null 2>&1 || true
+            mkdir -p docs
+            printf '# Registros de backup — Chico Aí\n\nUma linha por exportação diária (workflow backup-export.yml). A main é protegida; o registro vive nesta branch dedicada.\n\n| Data | Resultado | Tamanho | SHA-256 | Run |\n|---|---|---|---|---|\n' > docs/backup-registros.md
+          fi
           printf '| %s | sucesso | %s bytes | `%s` | [run](%s) |\n' \
             "$DATA" "$TAMANHO" "$SHA" "$RUN_URL" \
             >> docs/backup-registros.md
-          git config user.name "Manoel Victor Duarte"
-          git config user.email "victorduarterabelo@gmail.com"
           git add docs/backup-registros.md
           git diff --cached --quiet && echo "Nada a registrar." && exit 0
           git commit -m "backup: registro da exportação de $DATA (sucesso)"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
-
+          git push "$REMOTO" HEAD:backup-registros
