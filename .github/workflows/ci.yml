@@ -97,12 +97,20 @@ jobs:
           exit-code: '1'
 
   codeql:
-    name: CodeQL (security-extended)
+    name: CodeQL (security-extended ${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Auditoria quíntupla 19/12/2026: toda linguagem com código no
+        # repo entra na matriz CodeQL com categoria propria. O Python
+        # de scripts/ (rls-guard.py, gate de RLS do CI, e make-icons.py)
+        # ficava sem SAST declarando só javascript-typescript.
+        language: [javascript-typescript, python]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,12 +121,12 @@ jobs:
       - name: Inicializar CodeQL (security-extended)
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
-          languages: javascript-typescript
+          languages: ${{ matrix.language }}
           queries: security-extended
       - name: Analisar com CodeQL
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
-          category: "/language:javascript-typescript"
+          category: "/language:${{ matrix.language }}"
 
   dependency-review:
     name: Dependency review (PRs)

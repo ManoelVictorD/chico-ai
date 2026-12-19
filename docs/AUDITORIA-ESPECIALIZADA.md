@@ -30,3 +30,19 @@ regressão visual 3 viewports, performance budget, extração dos
 monolitos, security.txt publicado, registro de backup na branch
 dedicada. Referência → decisão → evidência registrada em
 `docs/DESIGN.md`, `docs/MATRIZ-TESTES.md` e `THREAT-MODEL.md`.
+
+## Correção CodeQL Python, 2026-12-19 (auditoria quíntupla, frente D)
+
+HEAD base auditado (remoto, antes deste commit):
+`52a9663d199d` (passada 1 da auditoria quíntupla de 19/12/2026, classe
+`wf-codeql-linguagens`: presentes `javascript-typescript` e `python`,
+declaradas só `javascript-typescript`). Os arquivos Python do repo são
+`scripts/rls-guard.py` (gate estático de regressão de RLS, executado no
+CI em todo push e PR, código real de segurança) e
+`scripts/make-icons.py` (gerador dos ícones do PWA, script auxiliar).
+Correção restrita ao workflow CodeQL, sem tocar lançamento nem
+funcionalidade: o job `codeql` do `ci.yml` virou matriz
+`[javascript-typescript, python]` com `fail-fast: false`, `languages`
+pela matriz e `category` por linguagem, no padrão dos demais repos.
+CI do HEAD final e eventuais achados novos do CodeQL Python conferidos
+na API e reportados ao coordenador da auditoria quíntupla.
