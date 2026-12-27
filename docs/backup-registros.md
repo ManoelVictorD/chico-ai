@@ -13,3 +13,4 @@ Uma linha por exportação diária (workflow backup-export.yml). A main é prote
 | 2026-12-24 | sucesso | 350452 bytes | `517349d76216b07cd8339b2d3c6a0440680e8c787e20e62a4987e17e094ec41f` | [run](https://github.com/ManoelVictorD/chico-ai/actions/runs/51558705228) |
 | 2026-12-25 | sucesso | 350452 bytes | `ad7cbf04ba5a8b00f03bd8f7e0892ab613de8a791b283082f79ec225a7709beb` | [run](https://github.com/ManoelVictorD/chico-ai/actions/runs/51765596665) |
 | 2026-12-26 | sucesso | 350445 bytes | `faa995ace92dbeb2912544396fbaabe05fcbe184bc42c061dc4c9e72ccd26f22` | [run](https://github.com/ManoelVictorD/chico-ai/actions/runs/51927473536) |
+| 2026-12-27 | sucesso | 350445 bytes | `c359eaa72d13ffe83a2b2ea2ddfb579689f86c50b7ed637f2839707bd5b69862` | [run](https://github.com/ManoelVictorD/chico-ai/actions/runs/52090044512) |
